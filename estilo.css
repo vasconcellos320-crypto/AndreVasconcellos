@@ -221,3 +221,4 @@ main.inicio { gap: 18px; max-width: 520px; padding-block: calc(20px + env(safe-a
 @keyframes vai { to { translate: calc(-1 * var(--lado, 0px)) 0; opacity: 0; } }
 @keyframes vem { from { translate: var(--lado, 0px) 0; opacity: 0; } }
 .rodape { display: flex; justify-content: space-between; }
+.enviar { width: 100%; min-height: 52px; font-weight: 650; }

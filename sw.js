@@ -1,6 +1,6 @@
 // Guarda os arquivos do app para ele abrir sem internet. Nunca toca nos dados.
 // A versão muda sozinha: rode "node testes/versao.mjs" antes de publicar.
-const VERSAO = "minha-rotina-279dd0b7e8";
+const VERSAO = "minha-rotina-60176ffe7a";
 const ARQUIVOS = [
   "./index.html", "./estilo.css", "./app.js", "./agenda.js", "./motor.js", "./financas.js", "./motor-financas.js", "./telas-financas.js", "./banco.js", "./manifest.webmanifest",
   "./imagens/logo.webp", "./imagens/rotina.webp", "./imagens/financas.webp",

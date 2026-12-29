@@ -16,8 +16,8 @@ export function criarFinancas(u) {
   let series = null;
 
   const semDados = () => `<h1>Finanças</h1><p>Suas contas ainda não estão neste aparelho.</p>
-    <p class="fraco">Importe o arquivo <strong>meus-dados.json</strong>, que traz a rotina e as finanças juntas. Ele fica só aqui.</p>
-    <div class="botoes"><button class="forte" data-acao="importar">Importar meus dados</button></div>`;
+    <p class="fraco">Envie o arquivo <strong>meus-dados.json</strong>, que traz a rotina e as finanças juntas. Ele fica só aqui.</p>
+    <div class="botoes"><button class="forte" data-acao="importar">Enviar arquivo</button></div>`;
 
   // ---------- Mês ----------
   function linhaConta(c) {

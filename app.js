@@ -126,7 +126,7 @@ const telaEntrada = () => `
 const porta = (destino, imagem, nome) => `<button class="porta" data-acao="aba" data-aba="${destino}">
   <img src="./imagens/${imagem}.webp" alt=""><span>${nome}</span></button>`;
 const telaInicio = () => porta("hoje", "rotina", "Rotina") + porta("financas", "financas", "Finanças")
-  + `<div class="rodape"><button class="leve" data-acao="aba" data-aba="ajustes">Ajustes e backup</button><button class="leve" data-acao="aba" data-aba="entrada">Sair</button></div>`;
+  + `<button class="enviar" data-acao="importar">Enviar arquivo</button><div class="rodape"><button class="leve" data-acao="aba" data-aba="ajustes">Ajustes e backup</button><button class="leve" data-acao="aba" data-aba="entrada">Sair</button></div>`;
 
 // O app da Tela de Início não enxerga o que foi salvo no Safari: primeiro instala, depois importa.
 const local = location.hostname === "localhost";
@@ -142,7 +142,7 @@ const telaInstalar = () => `
 const telaImportar = () => `
   <h1>Minha rotina</h1>
   <p>Para começar, escolha o arquivo <strong>meus-dados.json</strong> ou um backup seu. Ele fica só neste aparelho.</p>
-  <div class="botoes"><button class="forte" data-acao="importar">Importar meus dados</button></div>`;
+  <div class="botoes"><button class="forte" data-acao="importar">Enviar arquivo</button></div>`;
 
 function avisosHTML() {
   return A.avisosDeTermino(estado, agenda, hoje).map((a) => `
@@ -270,7 +270,7 @@ function telaAjustes() {
     <h2>Backup</h2>
     <p>Suas marcações e finanças ficam só neste aparelho. Faça um backup por semana.</p>
     <p class="fraco">Último backup: ${estado.ultimoBackup ? dataBR(estado.ultimoBackup) : "nenhum"}</p>
-    <div class="botoes"><button class="forte" data-acao="backup">Fazer backup</button><button data-acao="importar">Importar arquivo</button></div>
+    <div class="botoes"><button class="forte" data-acao="backup">Fazer backup</button><button data-acao="importar">Enviar arquivo</button></div>
     <p class="fraco">Versão 1.0</p>`;
 }
 
