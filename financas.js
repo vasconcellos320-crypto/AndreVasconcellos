@@ -173,3 +173,14 @@ export function repetirEntrada(f, e, ate) {
     else if (!ja.recebido) Object.assign(ja, { valor: e.valor, data });
   }
 }
+
+// Distribui o que a outra pessoa mandou, item por item, na ordem da lista. Item negativo é crédito e soma ao que ela mandou.
+export function abaterPix(itens, mandou) {
+  let resto = mandou - itens.reduce((s, i) => s + Math.min(0, i.valor), 0);
+  return itens.map((i) => {
+    const pago = Math.min(Math.max(0, i.valor), Math.max(0, resto));
+    resto -= pago;
+    const falta = Math.max(0, i.valor) - pago;
+    return { ...i, pago, falta, situacao: falta < 0.005 ? "quitado" : pago > 0.004 ? "parcial" : "aberto" };
+  });
+}

@@ -18,7 +18,6 @@ export function criarFinancas(u) {
 
   // ---------- Peças no formato da planilha ----------
   const num = (v) => (v == null ? "a confirmar" : emReais(v).replace("R$", "").trim());
-  const cap = (t) => t[0].toUpperCase() + t.slice(1);
   const soma = (l, fn = (x) => x.valor ?? 0) => l.reduce((s, x) => s + fn(x), 0);
   // Quadro do topo: título e valor, como as células de resumo da planilha.
   const quadro = (titulo, v, { nota = "", tom = "", botao = "" } = {}) => `<div class="celula ${tom}"><span>${titulo}</span>${typeof v === "number" ? numero(v) : `<strong class="valor">${v}</strong>`}${nota ? `<small>${nota}</small>` : ""}${botao}</div>`;
@@ -81,7 +80,6 @@ export function criarFinancas(u) {
     }).join("");
     const proximas = [...venc, ...logo, ...depois].slice(0, 6);
     const ultimas = [...m.pagas].sort((a, b) => (b.baixa?.data ?? b.vencimento ?? "").localeCompare(a.baixa?.data ?? a.vencimento ?? "")).slice(0, 6);
-    const meses = [...new Set(f().contas.map((c) => c.mes))].sort();
     const deve = contaDaOutra(v, mes).falta;
     const c = mes >= u.hoje.slice(0, 7) ? contaDoMes(mes) : null;
     return `${u.topoMes()}
@@ -95,11 +93,7 @@ export function criarFinancas(u) {
         proximas.map((k) => [h(k.nome), k.vencimento ? `${dm(k.vencimento)}<small>${falta(k)}</small>` : "sem data", num(k.valor), status(k)])) : `<p class="fraco">Nenhuma conta para pagar.</p>`}
         ${m.abertas.length > proximas.length ? `<button class="leve" data-acao="aba" data-aba="financas">Ver todas as ${m.abertas.length}</button>` : ""}</section>
       <section><h2>Contas pagas</h2>${ultimas.length ? tabela("Contas pagas", [["Conta"], ["Data"], ["Valor", "n"], ["Status"]],
-        ultimas.map((k) => [h(k.nome), dm(k.baixa?.data ?? k.vencimento ?? "") || "sem data", num(k.valor), status(k)])) : `<p class="fraco">Nenhuma conta paga em ${mesNome(mes)} ainda.</p>`}</section></div>
-      <h2>Mês a mês</h2>${tabela("Mês a mês", [["Mês"], ["Contas", "n"], ["Total", "n"], ["Pago", "n"], ["Falta", "n"]], meses.map((k) => {
-        const d = doMes(f(), k);
-        return com$([`${cap(mesNome(k))} ${k.slice(2, 4)}`, d.contas.length ? `${d.pagas.length} de ${d.contas.length}` : "passaram", num(soma(d.contas)), num(soma(d.pagas)), num(soma(d.abertas))], k === mes ? "atual" : "");
-      }))}`;
+        ultimas.map((k) => [h(k.nome), dm(k.baixa?.data ?? k.vencimento ?? "") || "sem data", num(k.valor), status(k)])) : `<p class="fraco">Nenhuma conta paga em ${mesNome(mes)} ainda.</p>`}</section></div>`;
   }
 
   // ---------- Contas do mês ----------
@@ -131,9 +125,7 @@ export function criarFinancas(u) {
         linhas, [pe("Total", m.contas), pe("Falta pagar", m.abertas)]) : `<p>Nenhuma conta neste mês.</p>`}
       <div class="lado-a-lado"><section><div class="titulo"><h2>Entradas</h2><button data-acao="entrada">Adicionar entrada</button></div>
       ${entradas.length ? tabela("Entradas", [["Entrada"], ["Data"], ["Valor", "n"], ["Status"]], entradas.map((e) => com$([e.prevista ? h(e.descricao) : abre("entrada", e.id, h(e.descricao)), dm(e.data), num(e.valor),
-        e.prevista ? `<span class="fraco">Previsto</span>` : `<button class="status ${e.recebido ? "pago" : ""}" data-acao="receber" data-id="${h(e.id)}" aria-label="${h(e.descricao)}: ${e.recebido ? "Recebido. Desfazer" : "A receber. Marcar como recebido"}">${e.recebido ? "Recebido" : "A receber"}</button>`], e.recebido ? "pago" : ""))) : `<p class="fraco">Nenhuma entrada neste mês.</p>`}
-      ${f().quandoPuder.length ? `<h2>Contas a pagar quando puder</h2>${tabela("Contas a pagar quando puder, fora do total", [["Item"], ["Valor", "n"], ["Status"]], f().quandoPuder.map((q) => com$([h(q.nome), num(q.valor),
-        `<button class="status ${q.pago ? "pago" : ""}" data-acao="quando-puder" data-id="${h(q.id)}" aria-pressed="${q.pago}" aria-label="${h(q.nome)} pago">${q.pago ? "Pago" : "A pagar"}</button>`], q.pago ? "pago" : "")))}` : ""}</section>
+        e.prevista ? `<span class="fraco">Previsto</span>` : `<button class="status ${e.recebido ? "pago" : ""}" data-acao="receber" data-id="${h(e.id)}" aria-label="${h(e.descricao)}: ${e.recebido ? "Recebido. Desfazer" : "A receber. Marcar como recebido"}">${e.recebido ? "Recebido" : "A receber"}</button>`], e.recebido ? "pago" : ""))) : `<p class="fraco">Nenhuma entrada neste mês.</p>`}</section>
       ${c ? `<section><h2>Fechamento do mês</h2><dl class="soma">
         ${fecho("+", c.real ? "Tenho na conta" : "Sobra do mês anterior", c.tenho, c.real ? ` <button class="leve" data-acao="saldo">Corrigir</button>` : "")}
         ${fecho("+", "Entradas que faltam cair", c.entra)}
@@ -149,11 +141,14 @@ export function criarFinancas(u) {
     const pix = f().outra.repasses.filter((r) => r.mes === mes);
     const acertos = f().outra.acertos.filter((a) => a.mes === mes);
     const contas = doMes(v, mes).contas.filter((k) => parteDaOutra(k));
-    const linhas = [
-      ...(Math.abs(c.saldoAnterior) > 0.004 ? [["Saldo do mês anterior", dm(`${mes}-01`), "", num(c.saldoAnterior), ""]] : []),
-      ...contas.map((k) => com$([h(k.nome), k.vencimento ? dm(k.vencimento) : "", num(k.valor), num(parteDaOutra(k)), k.status === "Pago" ? "Sim" : "Não"], vencida(k) ? "vencida" : "")),
-      ...acertos.map((a) => [abre("excluir-acerto", a.id, `Acerto: ${h(a.descricao)}`), "", "", num(a.valor), ""]),
-    ];
+    // Os Pix quitam na ordem: saldo do mês anterior, contas por vencimento e acertos.
+    const itens = F.abaterPix([
+      ...(Math.abs(c.saldoAnterior) > 0.004 ? [{ nome: "Saldo do mês anterior", valor: c.saldoAnterior }] : []),
+      ...contas.map((k) => ({ nome: h(k.nome), nota: k.vencimento ? `vence ${dm(k.vencimento)}` : "", total: k.valor, valor: parteDaOutra(k) })),
+      ...acertos.map((a) => ({ nome: abre("excluir-acerto", a.id, `Acerto: ${h(a.descricao)}`), valor: a.valor })),
+    ], c.mandou);
+    const linhas = itens.map((i) => [i.nome + (i.nota ? `<small>${i.nota}</small>` : ""), i.total == null ? "" : num(i.total), num(i.valor),
+      i.valor < 0 ? "" : `<span class="luz ${i.situacao}">${i.situacao === "quitado" ? "Pago" : num(i.falta)}</span>`]);
     return `${u.topoMes()}
       <div class="quadros">${quadro(`Parte de ${nome()}`, c.total)}${quadro("Já mandou", c.mandou)}
         ${quadro(c.falta < -0.004 ? "Mandou a mais" : `Falta ${nome()} mandar`, Math.abs(c.falta), { tom: c.falta > 0.004 ? "vermelho" : "" })}</div>
@@ -161,7 +156,8 @@ export function criarFinancas(u) {
       ${pix.length ? tabela("Pix recebidos", [["Data"], ["Valor", "n"], [""]], pix.map((r) => [r.data ? dataBR(r.data) : "Sem data", num(r.valor), `<button class="leve" data-acao="excluir-pix" data-id="${h(r.id)}">Excluir</button>`]), [["Total", num(c.mandou), ""]])
         : `<p class="fraco">Nenhum Pix em ${mesNome(mes)}. Lance aqui cada valor que chegar.</p>`}</section>
       <section><div class="titulo"><h2>Contas divididas</h2><button data-acao="acerto">Lançar acerto</button></div>
-      ${tabela("Contas divididas", [["Conta"], ["Vence"], ["Total", "n"], [`Parte ${nome()}`, "n"], ["Paga?"]], linhas, [["Total", "", "", num(c.total), ""]])}</section></div>`;
+      <p class="chave"><span class="luz quitado">Pago</span><span class="luz parcial">Parte paga</span><span class="luz aberto">Não pago</span></p>
+      ${tabela("Contas divididas", [["Conta"], ["Total", "n"], [`Parte ${nome()}`, "n"], ["Falta", "n"]], linhas, [["Total", "", num(c.total), num(Math.max(0, c.falta))]])}</section></div>`;
   }
 
   // ---------- Gastos ----------
@@ -376,7 +372,6 @@ export function criarFinancas(u) {
     acoes: {
       conta: (d) => janelaConta(d.id), pagar: (d) => janelaPagar(d.id), saldo: janelaSaldo, pix: janelaPix, acerto: janelaAcerto,
       entrada: (d) => janelaEntrada(d.id), receber: (d) => janelaReceber(d.id), gasto: janelaGasto, cartao: (d) => janelaCartao(d.id),
-      "quando-puder": (d) => { const q = f().quandoPuder.find((x) => x.id === d.id); q.pago = !q.pago; if (q.pago) u.marcou(d.id); u.mudou(); },
       "excluir-pix": (d) => excluir("Excluir este Pix?", () => F.removerPix(f(), d.id, u.hoje)),
       "excluir-acerto": (d) => excluir("Excluir este acerto?", () => { f().outra.acertos = f().outra.acertos.filter((a) => a.id !== d.id); }),
       "excluir-gasto": (d) => excluir("Excluir esta compra?", () => F.removerGasto(f(), d.id, u.hoje)),
