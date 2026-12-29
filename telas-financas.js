@@ -62,6 +62,21 @@ export function criarFinancas(u) {
     return { tenho, real: !antes.length, entra, contas, sobra, manda: sobra - tenho - entra + contas, semEla: p.sozinho.saldoFinal };
   }
 
+  // Colunas por semana do mês: embaixo o que já foi pago, em cima o que falta.
+  function porSemana(contas, mes) {
+    const fim = Number(u.ultimoDiaDoMes(`${mes}-01`).slice(8));
+    const faixas = [["1 a 7", 1, 7], ["8 a 14", 8, 14], ["15 a 21", 15, 21], [`22 a ${fim}`, 22, 31]].map(([nomeF, de, ate]) => [nomeF, contas.filter((c) => c.vencimento?.startsWith(mes) && Number(c.vencimento.slice(8)) >= de && Number(c.vencimento.slice(8)) <= ate)]);
+    const antes = contas.filter((c) => c.vencimento && c.vencimento < `${mes}-01`);
+    if (antes.length) faixas.unshift(["Antes", antes]);
+    const maior = Math.max(1, ...faixas.map(([, l]) => soma(l))), passo = 320 / faixas.length, larg = 40;
+    return `<svg class="colunas semanas" viewBox="0 0 320 150" role="img" aria-label="${faixas.map(([n, l]) => `${n}: ${emReais(soma(l))}`).join("; ")}">${faixas.map(([n, l], i) => {
+      const x = i * passo + (passo - larg) / 2, total = soma(l), pago = soma(l.filter((c) => c.status === "Pago"));
+      const alt = (total / maior) * 98, ap = total ? (pago / total) * alt : 0, topo = 124 - alt;
+      return `${alt - ap > 1 ? `<rect class="aberta" x="${x}" y="${topo}" width="${larg}" height="${alt - ap - (ap > 1 ? 2 : 0)}" rx="6"/>` : ""}${ap > 1 ? `<rect class="paga" x="${x}" y="${124 - ap}" width="${larg}" height="${ap}" rx="6"/>` : ""}
+        <text class="v" x="${x + larg / 2}" y="${topo - 7}">${Math.round(total).toLocaleString("pt-BR")}</text><text x="${x + larg / 2}" y="143">${n}</text>`;
+    }).join("")}</svg><p class="chave"><span class="luz paga">Pago</span><span class="luz aberta">Falta pagar</span></p>`;
+  }
+
   // ---------- Resumo ----------
   function telaResumo() {
     const mes = u.mes, v = F.comPrevistas(f(), mes), m = doMes(v, mes), limite = u.somarDias(u.hoje, 7);
@@ -83,12 +98,14 @@ export function criarFinancas(u) {
     const deve = contaDaOutra(v, mes).falta;
     const c = mes >= u.hoje.slice(0, 7) ? contaDoMes(mes) : null;
     return `${u.topoMes()}
-      ${m.contas.length ? `<section class="medidor"><svg viewBox="0 0 120 112" role="img" aria-label="${pct}% do valor já foi pago">${tracos}<text x="60" y="66">${pct}%</text><text x="60" y="82" class="leg">pago</text></svg>
-        <div><span>Falta pagar</span>${numero(soma(m.abertas))}<small>${m.pagas.length} de ${m.contas.length} contas pagas</small></div></section>` : `<p>Nenhuma conta neste mês.</p>`}
-      <div class="quadros">${grupos.map(([t, l, cor]) => quadro(t, soma(l), { nota: l.length === 1 ? "1 conta" : `${l.length} contas`, tom: cor })).join("")}</div>
-      <div class="quadros">${quadro("Tenho na conta", f().saldo.valor, { nota: `em ${dm(f().saldo.data)}` })}
-        ${quadro(deve < -0.004 ? `${nome()} adiantou` : `${nome()} me deve`, Math.abs(deve))}
-        ${c ? quadro(c.sobra < -0.004 ? "Vai faltar no mês" : "Deve sobrar no mês", Math.abs(c.sobra), { nota: `com ${nome()} pagando`, tom: c.sobra < -0.004 ? "ruim" : "" }) : ""}</div>
+      <section class="saldo"><span>Tenho na conta</span>${numero(f().saldo.valor)}<small>atualizado em ${dm(f().saldo.data)}</small><button class="leve" data-acao="saldo">Corrigir</button>
+        <dl>${c ? `<div><dt>Vou receber</dt><dd>${emReais(c.entra)}</dd></div><div><dt>Vou pagar</dt><dd>${emReais(c.contas)}</dd></div>` : ""}
+        <div><dt>${nome()} ${deve < -0.004 ? "adiantou" : "me deve"}</dt><dd>${emReais(Math.abs(deve))}</dd></div>
+        ${c ? `<div><dt>${c.sobra < -0.004 ? "Vai faltar" : "Deve sobrar"}</dt><dd class="${c.sobra < -0.004 ? "alerta" : ""}">${emReais(Math.abs(c.sobra))}</dd></div>` : ""}</dl></section>
+      ${m.contas.length ? `<section class="painel"><div class="medidor"><svg viewBox="0 0 120 112" role="img" aria-label="${pct}% do valor já foi pago">${tracos}<text x="60" y="66">${pct}%</text><text x="60" y="82" class="leg">pago</text></svg>
+        <div><span>Falta pagar</span>${numero(soma(m.abertas))}<small>${m.pagas.length} de ${m.contas.length} contas pagas</small></div></div>
+        <ul class="grupos">${grupos.map(([t, l, cor]) => `<li class="${cor}"><span>${t}</span><small>${l.length === 1 ? "1 conta" : `${l.length} contas`}</small><b>${emReais(soma(l))}</b></li>`).join("")}</ul></section>
+      <section class="painel"><h2>Quanto vence em cada semana</h2>${porSemana(m.contas, mes)}</section>` : `<p>Nenhuma conta neste mês.</p>`}
       <div class="lado-a-lado"><section><h2>${venc.length ? "Contas vencidas e a vencer" : "Contas a vencer"}</h2>${proximas.length ? tabela("Contas a vencer", [["Conta"], ["Vence"], ["Valor", "n"], ["Status"]],
         proximas.map((k) => [h(k.nome), k.vencimento ? `${dm(k.vencimento)}<small>${falta(k)}</small>` : "sem data", num(k.valor), status(k)])) : `<p class="fraco">Nenhuma conta para pagar.</p>`}
         ${m.abertas.length > proximas.length ? `<button class="leve" data-acao="aba" data-aba="financas">Ver todas as ${m.abertas.length}</button>` : ""}</section>
@@ -173,6 +190,7 @@ export function criarFinancas(u) {
       <div class="quadros">${quadro("Entrou no mês", g.entrou)}${quadro("Total de gastos", g.total, { tom: "vermelho" })}
         ${quadro("Quanto do que entrou", g.entrou ? pct(g.total / g.entrou) : "sem entrada")}${quadro("Onde mais gasto", h(g.categorias[0]?.nome ?? "nada ainda"), { nota: g.categorias[0] ? emReais(g.categorias[0].valor) : "" })}</div>
       <div class="titulo"><h2>Gastos por categoria</h2><button class="forte" data-acao="gasto">Adicionar gasto</button></div>
+      ${g.categorias.length ? `<ul class="barras painel">${g.categorias.slice(0, 5).map((k) => `<li><span>${h(k.nome)}</span><b>${pct(k.valor / g.total)}</b><progress max="${g.categorias[0].valor}" value="${k.valor}" aria-label="${h(k.nome)}: ${emReais(k.valor)}"></progress></li>`).join("")}</ul>` : ""}
       ${linhas.length ? tabela("Gastos por categoria", [["Categoria"], ["Contas", "n"], ["Compras", "n"], ["Total", "n"], ["%", "n"]], linhas, [["Total", num(g.total - compras), num(compras), num(g.total), "100%"]]) : ""}
       <h2>Cartões</h2>${tabela("Cartões", [["Cartão"], ["Vence", "n"], ["Limite", "n"], ["Usado", "n"], ["Livre", "n"]], x.cartoes.map((k) => [abre("cartao", k.nome, h(k.nome)), `dia ${k.vencimento}`, num(k.limite), num(k.usado), num(Math.max(0, k.limite - k.usado))]))}
       ${g.compras.length ? `<h2>Compras (${g.compras.length})</h2>${tabela("Compras", [["Compra"], ["Data"], ["Valor", "n"], ["Categoria"], ["Pago com"], ["Parcela", "n"]],

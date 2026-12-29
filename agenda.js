@@ -268,3 +268,34 @@ export function lerArquivo(texto) {
   try { montarAgenda(estado, plano.ajustes.inicio); } catch { return null; }
   return { tipo: "backup", estado };
 }
+
+// Quanto de um dia foi feito, de 0 a 1. Dia sem nada marcado devolve null.
+export function feitoNoDia(porDia, data) {
+  const l = (porDia.get(data) ?? []).filter((i) => !i.livre);
+  return l.length ? l.filter((i) => i.feito).length / l.length : null;
+}
+// Dias completos seguidos. Dia sem nada marcado não quebra; hoje só conta quando estiver completo.
+export function sequencia(porDia, hoje) {
+  const primeiro = [...porDia.keys()].sort()[0] ?? hoje;
+  let n = 0;
+  for (let d = hoje; d >= primeiro; d = somarDias(d, -1)) {
+    const f = feitoNoDia(porDia, d);
+    if (f === 1) n++;
+    else if (f !== null && d !== hoje) break;
+  }
+  return n;
+}
+
+// Quanto você cumpriu nos últimos 30 dias, de 0 a 1. O que ainda falta hoje não conta contra.
+export function cumprimento(itens, hoje) {
+  const desde = somarDias(hoje, -30);
+  const l = itens.filter((i) => !i.livre && i.data >= desde && (i.data < hoje || (i.data === hoje && i.feito)));
+  const parte = (tipo) => { const g = l.filter((i) => i.tipo === tipo); return g.length ? g.filter((i) => i.feito).length / g.length : null; };
+  return { estudos: parte("estudo"), treino: parte("habito"), tarefas: parte("tarefa") };
+}
+// Média da rotina com a média das finanças. Sem nada da rotina ainda, não há nível.
+export function nivelGeral(rotina, dinheiro) {
+  const media = (l) => { const v = l.filter((x) => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
+  const a = media(rotina);
+  return a === null ? null : Math.round(media([a, media(dinheiro)]) * 100);
+}

@@ -184,3 +184,12 @@ export function abaterPix(itens, mandou) {
     return { ...i, pago, falta, situacao: falta < 0.005 ? "quitado" : pago > 0.004 ? "parcial" : "aberto" };
   });
 }
+
+// Finanças em ordem no mês, de 0 a 1: contas pagas entre as que já venceram ou foram pagas, e gastos dentro do que entra.
+export function saudeFinanceira(f, hoje) {
+  const mes = hoje.slice(0, 7), l = f.contas.filter((c) => c.mes === mes && c.status !== "Levada");
+  const pagas = l.filter((c) => c.status === "Pago").length;
+  const vencidas = l.filter((c) => c.status === "A pagar" && c.vencimento && c.vencimento < hoje).length;
+  const g = gastosDoMes(f, mes);
+  return { contas: pagas + vencidas ? pagas / (pagas + vencidas) : null, gastos: g.entrou && g.total ? Math.min(1, g.entrou / g.total) : null };
+}
