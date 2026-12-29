@@ -49,7 +49,6 @@ const tempo = (horas) => {
 };
 const porExtenso = (iso) => `${SEMANA[A.diaSemana(iso)]}, ${Number(iso.slice(8))} de ${MESES[iso.slice(5, 7) - 1]}`;
 const mudarMes = (m, n) => new Date(Date.UTC(+m.slice(0, 4), m.slice(5) - 1 + n, 1)).toISOString().slice(0, 7);
-const linkSeguro = (l) => (/^https?:\/\//i.test(l ?? "") ? l : null);
 const opcoes = (lista, atual) => lista.map(([v, t]) => `<option value="${h(v)}"${v === atual ? " selected" : ""}>${h(t)}</option>`).join("");
 
 let relogio;
@@ -133,17 +132,18 @@ const telaEntrada = () => `
   <div class="logo" role="img" aria-label="AV, Andre Vasconcellos">${["soldado", "letra-a", "letra-v", "nome-logo"].map((c) => `<img class="${c}" src="./imagens/logo.webp" alt="">`).join("")}</div>
   <button class="entrar" data-acao="entrar">Entrar</button>`;
 
-// Desenhos com movimento, no mesmo estilo das fotos.
+// Imagens com movimento, todas da Grécia antiga: pergaminhos, Hércules, templo; e a nota que corre por dentro de MONEY.
+const palavra = (p, y) => `<svg viewBox="0 0 320 180" aria-hidden="true"><text x="160" y="${y}">${p}</text></svg>`;
+const chama = (x) => `<g class="tocha"><path class="fogo-vivo" d="M${x} 132c-9-6-7-14-1-21 1 5 4 5 4 9 3-2 3-5 2-8 6 7 6 15-5 20z"/><path class="traco" d="M${x - 9} 134h18l-4 8h-10zM${x} 142v20"/></g>`;
 const CENAS = {
-  estudos: `<svg viewBox="0 0 320 180" aria-hidden="true"><text x="160" y="58">FOCUS</text><ellipse class="brilho" cx="160" cy="112" rx="92" ry="42"/>
-    <path class="traco" d="M160 150c-20-14-52-18-88-15V84c36-3 68 1 88 15 20-14 52-18 88-15v51c-36-3-68 1-88 15zM160 99v51M88 98c22-1 42 2 56 9M88 111c22-1 42 2 56 9M176 107c14-7 34-10 56-9M176 120c14-7 34-10 56-9"/>
-    <path class="traco pagina" d="M160 99c20-14 48-18 80-17v50c-32-1-60 4-80 18z"/></svg>`,
-  casa: `<svg viewBox="0 0 320 180" aria-hidden="true"><text x="160" y="40">HOME</text><ellipse class="brilho" cx="160" cy="130" rx="96" ry="40"/>
-    <path class="fumaca" d="M196 68c-4-3 4-5 0-9"/><path class="traco" d="M96 116l64-50 64 50M108 108v52h104v-52M190 88V72h12v26M60 160h200M150 160v-28h20v28"/>
-    <path class="janela" d="M120 122h18v18h-18z"/><path class="janela dois" d="M182 122h18v18h-18z"/></svg>`,
+  estudos: palavra("FOCUS", 40) + '<img class="rolo" src="./imagens/pergaminho.webp" alt=""><i class="vela"></i><i class="fumo"></i>',
+  treinos: '<i class="brasa"></i>' + palavra("DISCIPLINE", 78) + '<img class="hercules" src="./imagens/hercules.webp" alt="">',
+  casa: `<svg viewBox="0 0 320 180" aria-hidden="true"><text x="160" y="38">HOME</text><ellipse class="brilho" cx="160" cy="128" rx="88" ry="38"/>
+    <path class="traco" d="M98 76l62-24 62 24v9H98zM114 76l46-17 46 17zM102 90h116M102 154h116M94 158h132v8H94z"/>
+    ${[112, 140, 168, 196].map((x) => `<path class="traco" d="M${x - 3} 95h18v4l-3 3v42l3 3v4h-18v-4l3-3v-42l-3-3z"/><path class="friso" d="M${x + 3.500} 103v40M${x + 8.500} 103v40"/>`).join("")}${chama(70)}${chama(250)}</svg>`,
+  financas: '<img src="./imagens/financas.webp" alt=""><i class="nota"></i>',
 };
-// Fotos com movimento: em treinos a estátua é uma camada à frente; nas finanças a nota corre por dentro da palavra.
-const foto = (nome) => CENAS[nome] ? `<i class="foto cena">${CENAS[nome]}<i class="luz-passa"></i></i>` : `<i class="foto ${nome}"><img src="./imagens/${nome}.webp" alt="">${nome === "rotina" ? '<i class="fogo"></i><img class="estatua" src="./imagens/estatua.webp" alt="">' : '<i class="nota"></i>'}<i class="luz-passa"></i></i>`;
+const foto = (nome) => `<i class="foto cena ${nome}">${CENAS[nome]}<i class="luz-passa"></i></i>`;
 const porta = (destino, imagem, nome, nota) => `<button class="porta" data-acao="aba" data-aba="${destino}">
   ${foto(imagem)}<span>${nome}<small>${nota}</small></span></button>`;
 // Painel de nível: o gladiador (gladiador.js) acende de baixo para cima conforme você cumpre a rotina e as finanças.
@@ -152,7 +152,7 @@ function painelNivel() {
   const barras = [["Estudos", c.estudos], ["Treinos", c.treinos], ["Casa", c.casa], ["Contas em dia", d.contas], ["Gastos no limite", d.gastos]];
   const nivel = A.nivelGeral([c.estudos, c.treinos, c.casa], [d.contas, d.gastos]);
   const pior = barras.filter(([, v]) => v != null && v < 1).sort((a, b) => a[1] - b[1])[0];
-  const frase = nivel === null ? "Marque sua primeira tarefa para começar." : nivel >= 85 ? "Gladiador em forma." : nivel >= 60 ? "Bom, mas dá para subir." : "Hora de reagir.";
+  const frase = nivel === null ? "Marque sua primeira tarefa para começar." : nivel >= 85 ? "Campeão da arena." : nivel >= 60 ? "Gladiador em treino." : "Recruta. Hora de reagir.";
   return `<section class="nivel ${nivel === null ? "sem" : nivel >= 85 ? "alto" : nivel >= 60 ? "medio" : "baixo"}"><h1>Seu nível</h1>
     <ul>${barras.map(([n, v]) => `<li><span>${n}</span><b>${v == null ? "sem dados" : `${Math.round(v * 100)}%`}</b><progress max="1" value="${v ?? 0}" aria-label="${n}"></progress></li>`).join("")}</ul>
     <div class="gladiador" data-nivel="${nivel ?? ""}" aria-hidden="true"></div>
@@ -166,7 +166,7 @@ function notaFinancas() {
   const contas = estado.financas?.contas.filter((c) => c.status === "A pagar").length;
   return contas == null ? "Envie seu arquivo para começar" : contas ? `${contas} ${contas === 1 ? "conta" : "contas"} para pagar` : "Tudo pago";
 }
-const telaInicio = () => painelNivel() + financas.aviso() + avisoBackup() + `<div class="portas">` + porta("estudos", "estudos", "Estudos", notaDoGrupo("estudos")) + porta("treinos", "rotina", "Treinos", notaDoGrupo("treinos"))
+const telaInicio = () => painelNivel() + financas.aviso() + avisoBackup() + `<div class="portas">` + porta("estudos", "estudos", "Estudos", notaDoGrupo("estudos")) + porta("treinos", "treinos", "Treinos", notaDoGrupo("treinos"))
   + porta("casa", "casa", "Tarefas de casa", notaDoGrupo("casa")) + porta("resumo", "financas", "Finanças", notaFinancas()) + `</div>`
   + `<button class="enviar" data-acao="importar">Enviar arquivo</button><div class="rodape"><button class="leve" data-acao="aba" data-aba="ajustes">Ajustes e backup</button><button class="leve" data-acao="aba" data-aba="entrada">Sair</button></div>`;
 
@@ -207,7 +207,6 @@ function avisoBackup() {
 
 function itemHTML(i) {
   const futuro = i.data > hoje;
-  const link = linkSeguro(i.link);
   const [inicio, fim] = (i.horario ?? "").split(" às ");
   const partes = [i.tipo === "habito" ? "" : `<b>${h(i.area)}</b>`, h(i.detalhe), i.desde ? `<span class="alerta">desde ${dataBR(i.desde)}</span>` : ""];
   return `<li class="item ${classe(i.area)}${i.feito ? " feito" : ""}">
@@ -215,15 +214,16 @@ function itemHTML(i) {
       <span class="hora">${h(inicio)}${fim ? `<small>até ${h(fim)}</small>` : ""}</span>
       <span class="corpo"><span class="nome">${h(i.titulo)}</span><span class="sub">${partes.filter(Boolean).join(", ")}</span></span>${CAIXA}
     </button>
-    ${link || i.tarefaId ? `<div class="lado">
-      ${link ? `<a href="${h(link)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir o curso ${h(i.titulo)}">Abrir o curso</a>` : ""}
-      ${i.tarefaId ? `<button data-acao="tarefa" data-id="${h(i.tarefaId)}" aria-label="Editar ${h(i.titulo)}">Editar</button>` : ""}</div>` : ""}
+    ${i.tarefaId ? `<div class="lado">
+      <button data-acao="tarefa" data-id="${h(i.tarefaId)}" aria-label="Editar ${h(i.titulo)}">Editar</button></div>` : ""}
   </li>`;
 }
 
-// Anel de progresso: parte de 0 a 1.
-const anel = (parte) => `<svg class="anel${parte === 1 ? " completo" : ""}" viewBox="0 0 100 100" role="img" aria-label="${Math.round(parte * 100)}% feito">
-  <circle cx="50" cy="50" r="42"/><circle class="cheio" cx="50" cy="50" r="42" pathLength="100" stroke-dasharray="${parte * 100} 100"${parte ? "" : ' visibility="hidden"'}/><text x="50" y="58">${Math.round(parte * 100)}%</text></svg>`;
+// Anel de progresso (parte de 0 a 1) dentro de uma coroa de louros: as folhas acendem conforme o dia avança.
+const FOLHAS = Array.from({ length: 20 }, (_, n) => { const lado = n % 2 ? 1 : -1, g = 14 + Math.floor(n / 2) * 15.500; return `rotate(${-lado * g} 50 50) translate(50 104) rotate(${lado * -62})`; });
+const anel = (parte) => `<svg class="anel${parte === 1 ? " completo" : ""}" viewBox="-20 -20 140 140" role="img" aria-label="${Math.round(parte * 100)}% feito">
+  ${FOLHAS.map((f, n) => `<path class="folha${n < Math.round(parte * 20) ? " acesa" : ""}" transform="${f}" d="M0 0C3-8 12-10 21-4 14 5 5 6 0 0z"/>`).join("")}
+  <circle cx="50" cy="50" r="42"/><circle class="cheio" cx="50" cy="50" r="42" transform="rotate(-90 50 50)" pathLength="100" stroke-dasharray="${parte * 100} 100"${parte ? "" : ' visibility="hidden"'}/><text x="50" y="58">${Math.round(parte * 100)}%</text></svg>`;
 function barrasDaSemana(porDia) {
   const seg = A.segundaDe(hoje);
   return `<svg class="colunas" viewBox="0 0 280 104" role="img" aria-label="Quanto você cumpriu em cada dia da semana">${Array.from({ length: 7 }, (_, n) => {
@@ -252,7 +252,7 @@ function telaDia() {
   const s = A.resumoSemana(itens, hoje);
   const seq = A.sequencia(porDia, hoje);
   return `
-    <header class="dia-topo">${foto(aba === "treinos" ? "rotina" : aba)}
+    <header class="dia-topo">${foto(aba)}
       <span class="numero" aria-hidden="true">${Number(dia.slice(8))}</span>
       <h1>${g.nome}<small><span class="so-leitor">${porExtenso(dia)}</span><span aria-hidden="true">${SEMANA[A.diaSemana(dia)]}, ${MESES[dia.slice(5, 7) - 1]}</span></small></h1>
       <button class="seta" data-acao="dia" data-n="-1" aria-label="Dia anterior">‹</button>
@@ -414,7 +414,6 @@ function janelaCurso(id, { ativar = false, base = {} } = {}) {
     <div class="dupla"><label>Horas por dia<input name="horasDia" inputmode="decimal" value="${v.horasDia ? num(v.horasDia) : ""}"></label>
       <label>Horário (se quiser)<input type="time" name="horario" value="${h(v.horario ? v.horario.replace("h", ":").padStart(5, "0") : "")}"></label></div>
     <p id="previsao" class="fraco" aria-live="polite"></p>
-    <label>Link (se quiser)<input type="url" name="link" value="${h(v.link)}" placeholder="https://"></label>
     <div class="botoes"><button value="depois">Guardar para depois</button></div>`,
   (_, form, botao) => {
     const n = lerCurso(form);
@@ -479,7 +478,7 @@ function lerCurso(form) {
   return { nome: e.nome.value.trim(), horas: n(e.horas.value), area: e.area.value, inicio: e.inicio.value,
     semanas: (Number(e.prazo.value) * 52) / 12, substitui: e.substitui.value || null,
     dias: A.DIAS.filter((d) => e[`d-${d}`].checked), horasDia: n(e.horasDia.value),
-    horario: e.horario.value ? e.horario.value.replace(/^0/, "").replace(":", "h") : "", link: linkSeguro(e.link.value.trim()) ?? "" };
+    horario: e.horario.value ? e.horario.value.replace(/^0/, "").replace(":", "h") : "" };
 }
 
 function janelaProximo(id) {
