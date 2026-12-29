@@ -65,7 +65,7 @@ function desenhar() {
   const capa = aba === "entrada" || (estado && aba === "inicio");
   document.body.classList.toggle("capa", capa);
   abas.hidden = !estado || capa;
-  tela.className = capa ? aba : estado && (aba === "quadro" || DE_FINANCAS.includes(aba)) ? "largo" : "";
+  tela.className = capa ? aba : "";
   if (aba === "entrada") { tela.innerHTML = telaEntrada(); return; }
   if (!estado) { tela.innerHTML = instalado || semInstalar ? telaImportar() : telaInstalar(); return; }
   for (const b of abas.children) {

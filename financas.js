@@ -161,3 +161,15 @@ export function gastosDoMes(f, mes) {
 }
 
 export const vencendo = (f, ate) => f.contas.filter((c) => c.status === "A pagar" && c.vencimento && c.vencimento <= ate);
+
+// Repete uma entrada nos meses seguintes, até o mês escolhido (incluído). Se o mês já tem a mesma entrada, só acerta o valor.
+export function repetirEntrada(f, e, ate) {
+  const dia = Number(e.data.slice(8));
+  for (let m = mesSeguinte(e.data.slice(0, 7)); m <= ate; m = mesSeguinte(m)) {
+    const ultimo = Number(fimDoMes(m).slice(8));
+    const data = `${m}-${String(Math.min(dia, ultimo)).padStart(2, "0")}`;
+    const ja = f.entradas.find((x) => x.descricao === e.descricao && x.data.startsWith(m));
+    if (!ja) f.entradas.push({ id: novoId(), descricao: e.descricao, valor: e.valor, data, recebido: false, aConfirmar: false });
+    else if (!ja.recebido) Object.assign(ja, { valor: e.valor, data });
+  }
+}

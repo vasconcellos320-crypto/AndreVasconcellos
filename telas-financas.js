@@ -1,6 +1,6 @@
 // Telas de finanças. "u" traz o que é comum ao app (estado, datas, janelas).
 import * as F from "./financas.js";
-import { contaDaOutra, minhaParte, parteDaOutra, emReais } from "./motor-financas.js";
+import { contaDaOutra, minhaParte, parteDaOutra, emReais, quintoDiaUtil } from "./motor-financas.js";
 
 export function criarFinancas(u) {
   const { h, dataBR, opcoes, abrirJanela, recado } = u;
@@ -71,11 +71,13 @@ export function criarFinancas(u) {
     const depois = m.abertas.filter((c) => !venc.includes(c) && !logo.includes(c));
     const grupos = [["Pagas", m.pagas, "g-pago"], ["Vencem em 7 dias", logo, "g-logo"], ["Vencem depois", depois, "g-depois"], ["Vencidas", venc, "g-vencida"]];
     const total = soma(m.contas), pago = soma(m.pagas), pct = total ? Math.round((pago / total) * 100) : 0;
-    let x = 0;
-    const faixas = grupos.map(([t, l, cor]) => {
-      const larg = total ? (soma(l) / total) * 100 : 0, r = larg ? `<rect class="${cor}" x="${x}" width="${Math.max(0.4, larg - 0.6)}" height="10"><title>${t}: ${emReais(soma(l))}</title></rect>` : "";
-      x += larg;
-      return r;
+    // Medidor: 40 traços em arco, cada um com a cor do grupo que ocupa aquele pedaço do valor.
+    const tracos = Array.from({ length: 40 }, (_, i) => {
+      let ate = 0;
+      const g = total ? grupos.find(([, l]) => (ate += soma(l) / total) > (i + 0.5) / 40) : null;
+      const ang = ((135 + (i * 270) / 39) * Math.PI) / 180, p = (raio) => [60 + raio * Math.cos(ang), 60 + raio * Math.sin(ang)].map((n) => n.toFixed(1));
+      const [x1, y1] = p(44), [x2, y2] = p(56);
+      return `<line class="${g?.[2] ?? ""}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
     }).join("");
     const proximas = [...venc, ...logo, ...depois].slice(0, 6);
     const ultimas = [...m.pagas].sort((a, b) => (b.baixa?.data ?? b.vencimento ?? "").localeCompare(a.baixa?.data ?? a.vencimento ?? "")).slice(0, 6);
@@ -83,8 +85,8 @@ export function criarFinancas(u) {
     const deve = contaDaOutra(v, mes).falta;
     const c = mes >= u.hoje.slice(0, 7) ? contaDoMes(mes) : null;
     return `${u.topoMes()}
-      <p class="frase">${m.contas.length ? `Você já pagou <strong>${m.pagas.length} de ${m.contas.length} contas</strong>. Faltam <strong>${emReais(soma(m.abertas))}</strong>.` : "Nenhuma conta neste mês."}</p>
-      <svg class="faixa" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="${pct}% do valor já foi pago">${faixas}</svg>
+      ${m.contas.length ? `<section class="medidor"><svg viewBox="0 0 120 112" role="img" aria-label="${pct}% do valor já foi pago">${tracos}<text x="60" y="66">${pct}%</text><text x="60" y="82" class="leg">pago</text></svg>
+        <div><span>Falta pagar</span>${numero(soma(m.abertas))}<small>${m.pagas.length} de ${m.contas.length} contas pagas</small></div></section>` : `<p>Nenhuma conta neste mês.</p>`}
       <div class="quadros">${grupos.map(([t, l, cor]) => quadro(t, soma(l), { nota: l.length === 1 ? "1 conta" : `${l.length} contas`, tom: cor })).join("")}</div>
       <div class="quadros">${quadro("Tenho na conta", f().saldo.valor, { nota: `em ${dm(f().saldo.data)}` })}
         ${quadro(deve < -0.004 ? `${nome()} adiantou` : `${nome()} me deve`, Math.abs(deve))}
@@ -103,17 +105,20 @@ export function criarFinancas(u) {
   // ---------- Contas do mês ----------
   function telaMes() {
     const mes = u.mes, v = F.comPrevistas(f(), mes), m = doMes(v, mes), deve = contaDaOutra(v, mes).falta;
-    const minha = (l) => soma(l, minhaParte), dela = (l) => soma(l, parteDaOutra);
+    const minha = (l) => soma(l, minhaParte);
     const entradas = f().entradas.filter((e) => e.data.startsWith(mes)).sort((a, b) => a.data.localeCompare(b.data));
+    // Mês que ainda não abriu: mostra também a entrada que se repete, como prevista.
+    if (mes > F.ultimoMes(f())) entradas.push(...f().entradasRecorrentes.filter((e) => e.inicio <= mes).map((e) => ({ descricao: e.descricao, valor: e.valor, data: quintoDiaUtil(mes), prevista: true })));
+    entradas.sort((a, b) => a.data.localeCompare(b.data));
     const c = mes >= u.hoje.slice(0, 7) ? contaDoMes(mes) : null;
-    const linhas = m.todas.map((k) => com$([
-      gravada(k) ? abre("conta", k.id, h(k.nome)) : h(k.nome),
-      k.vencimento ? dm(k.vencimento) : "", num(k.valor), k.valor == null ? "" : num(minhaParte(k)), status(k),
-      parteDaOutra(k) ? num(parteDaOutra(k)) : "", `${Math.round(k.minhaParte * 100)}%`, k.parcela && k.parcela.total > 1 ? `${k.parcela.n}/${k.parcela.total}` : "",
-      vencida(k) ? `<span class="alerta">${diasDe(k.vencimento, u.hoje)}</span>` : "", h(k.categoria),
-      [k.atrasadaDe ? `veio de ${mesNome(k.atrasadaDe)}` : "", h(k.detalhe), k.estimado && k.status !== "Pago" && !k.detalhe ? "valor a confirmar" : ""].filter(Boolean).join(", "),
-    ], k.status === "Pago" ? "pago" : k.status === "Levada" ? "levada" : vencida(k) ? "vencida" : ""));
-    const pe = (t, l) => [t, "", num(soma(l)), num(minha(l)), "", num(dela(l)), "", "", "", "", ""];
+    const linhas = m.todas.map((k) => {
+      const vence = !k.vencimento ? "" : vencida(k) ? `<span class="alerta">venceu ${dm(k.vencimento)}</span>` : `vence ${dm(k.vencimento)}`;
+      const nota = [vence, k.parcela && k.parcela.total > 1 ? `parcela ${k.parcela.n}/${k.parcela.total}` : ""].filter(Boolean).join(", ");
+      const texto = h(k.nome) + (nota ? `<small>${nota}</small>` : "");
+      return com$([gravada(k) ? abre("conta", k.id, texto) : texto,
+        num(k.valor), k.valor == null ? "" : num(minhaParte(k)), status(k)], k.status === "Pago" ? "pago" : k.status === "Levada" ? "levada" : "");
+    });
+    const pe = (t, l) => [t, num(soma(l)), num(minha(l)), ""];
     const fecho = (sinal, t, val, extra = "") => `<div><dt><b>${sinal}</b>${t}${extra}</dt><dd>${emReais(val)}</dd></div>`;
     return `${u.topoMes()}
       <div class="quadros">
@@ -121,12 +126,12 @@ export function criarFinancas(u) {
         ${quadro("Falta pagar", minha(m.abertas), { tom: "vermelho", nota: "minha parte" })}${quadro("Vencido", minha(m.abertas.filter(vencida)))}
         ${quadro(deve < -0.004 ? `${nome()} adiantou` : `${nome()} me deve`, Math.abs(deve))}</div>
       <div class="titulo"><h2>Contas</h2><button class="forte" data-acao="conta">Adicionar conta</button></div>
-      <p class="fraco">Toque no status para marcar como paga e no nome para editar. Arraste a tabela para ver mais colunas.</p>
-      ${m.todas.length ? tabela("Contas do mês", [["Conta"], ["Vence"], ["Total", "n"], ["Minha parte", "n"], ["Status"], [`Parte ${nome()}`, "n"], ["Minha %", "n"], ["Parcela", "n"], ["Dias em atraso", "n"], ["Categoria"], ["Detalhe"]],
+      <p class="fraco">Toque em A pagar quando pagar. Toque no nome para ver e editar.</p>
+      ${m.todas.length ? tabela("Contas do mês", [["Conta"], ["Total", "n"], ["Minha parte", "n"], ["Status"]],
         linhas, [pe("Total", m.contas), pe("Falta pagar", m.abertas)]) : `<p>Nenhuma conta neste mês.</p>`}
       <div class="lado-a-lado"><section><div class="titulo"><h2>Entradas</h2><button data-acao="entrada">Adicionar entrada</button></div>
-      ${entradas.length ? tabela("Entradas", [["Entrada"], ["Data"], ["Valor", "n"], ["Status"]], entradas.map((e) => com$([abre("entrada", e.id, h(e.descricao)), dm(e.data), num(e.valor),
-        `<button class="status ${e.recebido ? "pago" : ""}" data-acao="receber" data-id="${h(e.id)}" aria-label="${h(e.descricao)}: ${e.recebido ? "Recebido. Desfazer" : "A receber. Marcar como recebido"}">${e.recebido ? "Recebido" : "A receber"}</button>`], e.recebido ? "pago" : ""))) : `<p class="fraco">Nenhuma entrada neste mês.</p>`}
+      ${entradas.length ? tabela("Entradas", [["Entrada"], ["Data"], ["Valor", "n"], ["Status"]], entradas.map((e) => com$([e.prevista ? h(e.descricao) : abre("entrada", e.id, h(e.descricao)), dm(e.data), num(e.valor),
+        e.prevista ? `<span class="fraco">Previsto</span>` : `<button class="status ${e.recebido ? "pago" : ""}" data-acao="receber" data-id="${h(e.id)}" aria-label="${h(e.descricao)}: ${e.recebido ? "Recebido. Desfazer" : "A receber. Marcar como recebido"}">${e.recebido ? "Recebido" : "A receber"}</button>`], e.recebido ? "pago" : ""))) : `<p class="fraco">Nenhuma entrada neste mês.</p>`}
       ${f().quandoPuder.length ? `<h2>Contas a pagar quando puder</h2>${tabela("Contas a pagar quando puder, fora do total", [["Item"], ["Valor", "n"], ["Status"]], f().quandoPuder.map((q) => com$([h(q.nome), num(q.valor),
         `<button class="status ${q.pago ? "pago" : ""}" data-acao="quando-puder" data-id="${h(q.id)}" aria-pressed="${q.pago}" aria-label="${h(q.nome)} pago">${q.pago ? "Pago" : "A pagar"}</button>`], q.pago ? "pago" : "")))}` : ""}</section>
       ${c ? `<section><h2>Fechamento do mês</h2><dl class="soma">
@@ -134,8 +139,8 @@ export function criarFinancas(u) {
         ${fecho("+", "Entradas que faltam cair", c.entra)}
         ${fecho("−", "Contas que faltam pagar", c.contas)}
         ${Math.abs(c.manda) > 0.004 ? fecho(c.manda < 0 ? "−" : "+", c.manda < 0 ? `${nome()} já adiantou` : `${nome()} ainda manda`, Math.abs(c.manda)) : ""}
-        <div class="total"><dt><b>=</b>Saldo com ${nome()} pagando</dt><dd class="${c.sobra < -0.004 ? "alerta" : ""}">${emReais(c.sobra)}</dd></div>
-        <div><dt><b>=</b>Saldo sem ${nome()} pagar</dt><dd class="${c.semEla < -0.004 ? "alerta" : ""}">${emReais(c.semEla)}</dd></div></dl></section>` : ""}</div>`;
+        <div class="total"><dt><b>=</b>Sobra com ${nome()}</dt><dd class="${c.sobra < -0.004 ? "alerta" : ""}">${emReais(c.sobra)}</dd></div>
+        <div><dt><b>=</b>Sobra sem ${nome()}</dt><dd class="${c.semEla < -0.004 ? "alerta" : ""}">${emReais(c.semEla)}</dd></div></dl></section>` : ""}</div>`;
   }
 
   // ---------- Quem divide as contas ----------
@@ -153,7 +158,7 @@ export function criarFinancas(u) {
       <div class="quadros">${quadro(`Parte de ${nome()}`, c.total)}${quadro("Já mandou", c.mandou)}
         ${quadro(c.falta < -0.004 ? "Mandou a mais" : `Falta ${nome()} mandar`, Math.abs(c.falta), { tom: c.falta > 0.004 ? "vermelho" : "" })}</div>
       <div class="lado-a-lado"><section><div class="titulo"><h2>Pix de ${nome()}</h2><button class="forte" data-acao="pix">Lançar Pix</button></div>
-      ${pix.length ? tabela("Pix recebidos", [["Data"], ["Valor", "n"], [""]], pix.map((r) => [r.data ? dataBR(r.data) : "Sem data", num(r.valor), `<button class="status" data-acao="excluir-pix" data-id="${h(r.id)}">Excluir</button>`]), [["Total", num(c.mandou), ""]])
+      ${pix.length ? tabela("Pix recebidos", [["Data"], ["Valor", "n"], [""]], pix.map((r) => [r.data ? dataBR(r.data) : "Sem data", num(r.valor), `<button class="leve" data-acao="excluir-pix" data-id="${h(r.id)}">Excluir</button>`]), [["Total", num(c.mandou), ""]])
         : `<p class="fraco">Nenhum Pix em ${mesNome(mes)}. Lance aqui cada valor que chegar.</p>`}</section>
       <section><div class="titulo"><h2>Contas divididas</h2><button data-acao="acerto">Lançar acerto</button></div>
       ${tabela("Contas divididas", [["Conta"], ["Vence"], ["Total", "n"], [`Parte ${nome()}`, "n"], ["Paga?"]], linhas, [["Total", "", "", num(c.total), ""]])}</section></div>`;
@@ -209,7 +214,7 @@ export function criarFinancas(u) {
     const cats = [...new Set([...f().contas, ...f().recorrentes].map((x) => x.categoria))].sort();
     const partes = [["0.5", "Metade para cada um"], ["1", "Só minha"], ["0", `Só de ${f().pessoas.outra}`]];
     const padrao = u.mes === u.hoje.slice(0, 7) ? u.hoje : `${u.mes}-10`;
-    abrirJanela(c ? "Editar conta" : "Nova conta", `
+    abrirJanela(c ? "Editar conta" : "Nova conta", `${c ? `<p class="fraco">${[parteDaOutra(c) ? `Parte de ${nome()}: ${emReais(parteDaOutra(c))}` : "", h(c.detalhe)].filter(Boolean).join("<br>")}</p>` : ""}
       <label>Nome<input name="nome" required maxlength="80" value="${h(c?.nome)}"></label>
       <div class="dupla">${campoValor(c?.valor, "Valor (vazio: a confirmar)", "")}${campoData(c?.vencimento ?? padrao, "Vence em")}</div>
       <div class="dupla"><label>Quem paga<select name="parte">${opcoes(partes, String(c?.minhaParte ?? 0.5))}</select></label>
@@ -282,15 +287,38 @@ export function criarFinancas(u) {
   function janelaEntrada(id) {
     const e = f().entradas.find((x) => x.id === id);
     if (e?.recebido) { janelaReceber(id); return; }
+    const rec = e && f().entradasRecorrentes.find((x) => x.descricao === e.descricao);
+    const proximas = e ? f().entradas.filter((x) => x !== e && x.descricao === e.descricao && x.data > e.data && !x.recebido) : [];
+    const meses = [["", "Não repetir"]];
+    for (let i = 0, m = F.mesSeguinte((e?.data ?? `${u.mes}-01`).slice(0, 7)); i < 24; i++, m = F.mesSeguinte(m)) meses.push([m, `${mesNome(m)} de ${m.slice(0, 4)}`]);
+    const padrao = u.mes === u.hoje.slice(0, 7) ? u.hoje : `${u.mes}-10`;
     abrirJanela(e ? "Editar entrada" : "Nova entrada", `<label>Descrição<input name="nome" required maxlength="80" value="${h(e?.descricao)}" placeholder="Ex.: salário"></label>
-      <div class="dupla">${campoValor(e?.valor)}${campoData(e?.data ?? u.hoje, "Previsto para")}</div>`,
+      <div class="dupla">${campoValor(e?.valor)}${campoData(e?.data ?? padrao, "Previsto para")}</div>
+      ${rec ? "" : `<label>Repetir todo mês até<select name="ate">${opcoes(meses, proximas.map((x) => x.data.slice(0, 7)).sort().at(-1) ?? "")}</select></label>`}
+      ${rec || proximas.length ? `<label>Mudar ou excluir<select name="vale">${opcoes([["este", "Só este mês"], ["todos", "Este mês e os próximos"]], "este")}</select></label>` : ""}`,
     (d) => {
       const valor = F.lerValor(d.valor);
       if (!d.nome.trim() || !valor) return ERRO;
       const dados = { descricao: d.nome.trim(), valor, data: d.data, aConfirmar: false };
-      if (e) Object.assign(e, dados); else f().entradas.push({ id: F.novoId(), recebido: false, ...dados });
+      const nova = e ?? { id: F.novoId(), recebido: false };
+      if (d.vale === "todos") {
+        for (const x of proximas) Object.assign(x, { descricao: dados.descricao, valor });
+        if (rec) Object.assign(rec, { descricao: dados.descricao, valor });
+      }
+      Object.assign(nova, dados);
+      if (!e) f().entradas.push(nova);
+      const jaVai = proximas.map((x) => x.data.slice(0, 7)).sort().at(-1) ?? "";
+      if (d.ate && (d.vale === "todos" || d.ate !== jaVai)) {
+        f().entradas = f().entradas.filter((x) => !(proximas.includes(x) && x.data.slice(0, 7) > d.ate));
+        F.repetirEntrada(f(), nova, d.ate);
+      } else if (d.ate === "" && jaVai) f().entradas = f().entradas.filter((x) => !proximas.includes(x));
       u.mudou();
-    }, { excluir: e && (() => { f().entradas = f().entradas.filter((x) => x !== e); u.mudou(); }) });
+    }, { excluir: e && ((d) => {
+      const todos = d.vale === "todos";
+      f().entradas = f().entradas.filter((x) => x !== e && !(todos && proximas.includes(x)));
+      if (todos && rec) f().entradasRecorrentes = f().entradasRecorrentes.filter((x) => x !== rec);
+      u.mudou();
+    }) });
   }
   function janelaReceber(id) {
     const e = f().entradas.find((x) => x.id === id);
