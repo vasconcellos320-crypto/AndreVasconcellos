@@ -12,62 +12,85 @@ export function criarFinancas(u) {
   const mesNome = (m) => u.MESES[m.slice(5) - 1];
   const parcela = (c) => (c.parcela && c.parcela.total > 1 ? `parcela ${c.parcela.n} de ${c.parcela.total}` : "");
   const numero = (v) => `<strong class="valor" data-valor="${v}">${emReais(v)}</strong>`;
-  let alcance = 2;
-  let series = null;
 
   const semDados = () => `<h1>Finanças</h1><p>Suas contas ainda não estão neste aparelho.</p>
     <p class="fraco">Envie o arquivo <strong>meus-dados.json</strong>, que traz a rotina e as finanças juntas. Ele fica só aqui.</p>
     <div class="botoes"><button class="forte" data-acao="importar">Enviar arquivo</button></div>`;
 
   // ---------- Mês ----------
+  const semana = (iso) => new Date(iso + "T12:00").toLocaleDateString("pt-BR", { weekday: "long" }).replace("-feira", "");
   function linhaConta(c) {
     const gravada = f().contas.includes(c);
     const paga = c.status === "Pago";
     const vencida = !paga && !!c.vencimento && c.vencimento < u.hoje;
-    const sub = [parcela(c), c.minhaParte === 1 ? "só sua" : "", c.estimado && !paga ? "valor a confirmar" : "",
-      c.atrasadaDe ? `veio de ${mesNome(c.atrasadaDe)}` : "", vencida ? `<span class="alerta">venceu em ${dm(c.vencimento)}</span>` : "", gravada ? "" : "previsto"].filter(Boolean).join(", ");
-    return `<li class="conta${paga ? " feito" : ""}">
+    const quando = !c.vencimento ? "sem data" : paga ? "" : vencida ? `<span class="alerta">venceu em ${dm(c.vencimento)}</span>` : `vence dia ${Number(c.vencimento.slice(8))}, ${semana(c.vencimento)}`;
+    const extra = [parcela(c), c.atrasadaDe ? `veio de ${mesNome(c.atrasadaDe)}` : "", c.estimado && !paga && c.valor != null ? "valor pode mudar" : ""].filter(Boolean).join(", ");
+    return `<li class="conta">
       <button class="conta-corpo" data-acao="conta" data-id="${h(c.id)}"${gravada ? "" : " disabled"}>
-        <span class="quando">${c.vencimento?.slice(8) ?? "?"}</span>
-        <span class="corpo"><span class="nome">${h(c.nome)}</span>${sub ? `<span class="sub">${sub}</span>` : ""}</span>
-        <span class="preco">${emReais(c.valor)}${c.valor && c.minhaParte < 1 ? `<small>sua parte ${emReais(minhaParte(c))}</small>` : ""}</span>
+        <span class="corpo"><span class="nome">${h(c.nome)}</span>${quando ? `<span class="sub">${quando}</span>` : ""}${extra ? `<span class="sub">${extra}</span>` : ""}</span>
+        <span class="preco">${emReais(c.valor)}</span>
       </button>
-      ${gravada ? `<button class="marcar" data-acao="pagar" data-id="${h(c.id)}" aria-pressed="${paga}" aria-label="${paga ? "Desfazer pagamento de" : "Pagar"} ${h(c.nome)}">${u.CAIXA}</button>` : ""}</li>`;
+      ${!gravada ? "" : paga ? `<button class="leve" data-acao="pagar" data-id="${h(c.id)}" aria-label="Desfazer pagamento de ${h(c.nome)}">Desfazer</button>`
+        : `<button class="pagar" data-acao="pagar" data-id="${h(c.id)}" aria-label="Pagar ${h(c.nome)}">Pagar</button>`}</li>`;
+  }
+
+  const linhaEntrada = (e) => `<li class="conta"><button class="conta-corpo" data-acao="entrada" data-id="${h(e.id)}">
+        <span class="corpo"><span class="nome">${h(e.descricao)}</span><span class="sub">${e.recebido ? "recebido" : `previsto para ${dm(e.data)}`}${e.aConfirmar && !e.recebido ? ", valor pode mudar" : ""}</span></span><span class="preco">${emReais(e.valor)}</span></button>
+        <button class="${e.recebido ? "leve" : "pagar"}" data-acao="receber" data-id="${h(e.id)}" aria-label="${e.recebido ? "Desfazer recebimento de" : "Recebi"} ${h(e.descricao)}">${e.recebido ? "Desfazer" : "Recebi"}</button></li>`;
+
+  // Tenho + vai entrar + a outra pessoa manda - contas = sobra. Sai das mesmas linhas da previsão, então sempre fecha.
+  function contaDoMes(mes) {
+    const p = F.previsoes(f(), mes, u.hoje);
+    // Enquanto não há conta ou entrada antes deste mês, o ponto de partida é o saldo real do banco.
+    const antes = p.sozinho.linhas.some((l) => l.data < `${mes}-01`) ? p.emDia.linhas.filter((l) => l.data < `${mes}-01`) : [];
+    const doMes = p.sozinho.linhas.filter((l) => l.data.startsWith(mes));
+    const soma = (l) => l.reduce((s, x) => s + x.valor, 0);
+    const tenho = antes.length ? antes.at(-1).saldo : f().saldo.valor;
+    const entra = soma(doMes.filter((l) => l.valor > 0)), contas = -soma(doMes.filter((l) => l.valor < 0));
+    const sobra = p.emDia.saldoFinal;
+    return { tenho, real: !antes.length, entra, contas, sobra, manda: sobra - tenho - entra + contas, semEla: p.sozinho.saldoFinal };
   }
 
   function telaMes() {
-    const mes = u.mes;
+    const mes = u.mes, nomeMes = mesNome(mes);
     const v = F.comPrevistas(f(), mes);
     const contas = v.contas.filter((c) => c.mes === mes).sort((a, b) => (a.vencimento ?? "9").localeCompare(b.vencimento ?? "9"));
-    const r = resumoMes(v, mes, u.hoje);
     const abertas = contas.filter((c) => c.status === "A pagar");
-    const atrasadas = abertas.filter((c) => c.vencimento && c.vencimento < u.hoje);
     const pagas = contas.filter((c) => c.status === "Pago");
     const levadas = contas.filter((c) => c.status === "Levada");
+    const atrasadas = abertas.filter((c) => c.vencimento && c.vencimento < u.hoje);
+    const logo = abertas.filter((c) => !atrasadas.includes(c) && c.vencimento && c.vencimento <= u.somarDias(u.hoje, 7));
+    const resto = abertas.filter((c) => !atrasadas.includes(c) && !logo.includes(c));
     const lista = (titulo, l) => (l.length ? `<h2>${titulo}</h2><ul class="contas">${l.map(linhaConta).join("")}</ul>` : "");
-    const deve = contaDaOutra(v, mes).falta;
-    let fecha = "";
+    const entradas = f().entradas.filter((e) => e.data.startsWith(mes)).sort((a, b) => a.data.localeCompare(b.data));
+    let topo;
     if (mes >= u.hoje.slice(0, 7)) {
-      const p = F.previsoes(f(), mes, u.hoje);
-      fecha = `<div><dt>Saldo no fim do mês, com ${nome()} em dia</dt><dd class="${p.emDia.saldoFinal < 0 ? "alerta" : ""}">${emReais(p.emDia.saldoFinal)}</dd></div>
-        <div><dt>Saldo no fim do mês, se você pagar tudo</dt><dd class="${p.sozinho.saldoFinal < 0 ? "alerta" : ""}">${emReais(p.sozinho.saldoFinal)}</dd></div>`;
-    }
-    return `${u.topoMes()}
-      ${contas.length ? `<section class="heroi"><p>${abertas.length ? "Falta pagar" : "Tudo pago. Sua parte foi"}</p>${numero(abertas.length ? r.faltaPagar : r.minhaParte)}
-        <p class="fraco">${abertas.length ? `É a sua parte. As contas em aberto somam ${emReais(r.faltaPagarTudo)}.` : `As contas do mês somaram ${emReais(r.total)}.`}</p>
-        <progress max="${r.minhaParte || 1}" value="${r.pago}" aria-label="Quanto da sua parte já foi pago"></progress></section>` : `<p class="fraco">Nenhuma conta neste mês.</p>`}
-      <dl class="resumo">
-        <div><dt>Saldo em conta <button class="leve" data-acao="saldo">Atualizar</button></dt><dd>${emReais(f().saldo.valor)}</dd></div>
-        ${r.vencido ? `<div><dt>Já venceu (sua parte)</dt><dd class="alerta">${emReais(r.vencido)}</dd></div>` : ""}
-        <div><dt>${nome()} ${deve < -0.004 ? "adiantou" : "te deve"}</dt><dd>${emReais(Math.abs(deve))}</dd></div>${fecha}
-      </dl>
-      <div class="botoes"><button class="forte" data-acao="conta">Nova conta</button></div>
-      ${lista("Atrasadas", atrasadas)}${lista("A pagar", abertas.filter((c) => !atrasadas.includes(c)))}
-      ${pagas.length ? `<details${abertas.length ? "" : " open"}><summary>Já pagas (${pagas.length})</summary><ul class="contas">${pagas.map(linhaConta).join("")}</ul></details>` : ""}
+      const c = contaDoMes(mes), r = resumoMes(v, mes, u.hoje), d = contaDaOutra(v, mes);
+      const linha = (sinal, texto, valor) => `<div><dt><b>${sinal}</b>${texto}</dt><dd>${emReais(valor)}</dd></div>`;
+      topo = `<section class="heroi"><p>${c.sobra < -0.004 ? "Vai faltar" : "Deve sobrar"} no fim de ${nomeMes}</p>${numero(Math.abs(c.sobra))}</section>
+        <dl class="soma">
+          ${linha("", c.real ? `Tenho na conta <button class="leve" data-acao="saldo">Corrigir</button>` : "Sobrou do mês anterior", c.tenho)}
+          ${c.entra ? linha("+", "Vou receber", c.entra) : ""}
+          ${Math.abs(c.manda) > 0.004 ? linha(c.manda < 0 ? "−" : "+", c.manda < 0 ? `${nome()} já adiantou` : `${nome()} ainda manda`, Math.abs(c.manda)) : ""}
+          ${linha("−", "Contas para pagar", c.contas)}
+          <div class="total"><dt><b>=</b>${c.sobra < -0.004 ? "Falta" : "Sobra"}</dt><dd>${emReais(Math.abs(c.sobra))}</dd></div>
+        </dl>
+        ${c.semEla < c.sobra - 0.004 ? `<p class="${c.semEla < -0.004 ? "alerta" : "fraco"}">Se ${nome()} não mandar nada, ${c.semEla < -0.004 ? "faltam" : "sobram"} ${emReais(Math.abs(c.semEla))}.</p>` : ""}
+        <details><summary>Entenda os valores</summary>
+          <p class="fraco">As contas aparecem com o valor inteiro do boleto. Tirando a parte de ${nome()}, a sua é ${emReais(r.faltaPagar)}.</p>
+          <p class="fraco">Contando tudo, ${nome()} ${d.falta < -0.004 ? "adiantou" : "deve"} ${emReais(Math.abs(d.falta))}.${Math.abs(d.saldoAnterior) > 0.004 ? ` Desse valor, ${emReais(d.saldoAnterior)} vêm do mês anterior e ficam fora da soma acima, por segurança.` : ""}</p></details>`;
+    } else topo = `<section class="heroi"><p>Contas de ${nomeMes}</p>${numero(resumoMes(v, mes, u.hoje).total)}</section>`;
+    return `${u.topoMes()}${topo}
+      ${lista(`Atrasadas (${atrasadas.length})`, atrasadas)}${lista("Vencem nos próximos 7 dias", logo)}${lista(atrasadas.length || logo.length ? "Depois" : "Contas para pagar", resto)}
+      ${!abertas.length ? `<p class="fraco">${pagas.length ? "Todas as contas deste mês estão pagas." : "Nenhuma conta para pagar neste mês."}</p>` : ""}
+      <div class="botoes"><button data-acao="conta">Adicionar conta</button></div>
+      ${entradas.length ? `<h2>Dinheiro para receber</h2><ul class="contas">${entradas.map(linhaEntrada).join("")}</ul>` : ""}
+      <div class="botoes"><button data-acao="entrada">Adicionar entrada</button></div>
+      ${pagas.length ? `<details><summary>Já pagas (${pagas.length})</summary><ul class="contas">${pagas.map(linhaConta).join("")}</ul></details>` : ""}
       ${levadas.length ? `<p class="fraco">Passaram para o mês seguinte: ${levadas.map((c) => h(c.nome)).join(", ")}.</p>` : ""}
-      ${f().quandoPuder.length ? `<h2>Quando puder</h2><p class="fraco">Fora da conta do mês.</p><ul class="contas">${f().quandoPuder.map((q) => `<li class="conta${q.pago ? " feito" : ""}">
+      ${f().quandoPuder.length ? `<details><summary>Para pagar quando puder (${f().quandoPuder.filter((q) => !q.pago).length})</summary><p class="fraco">Não entram na soma do mês.</p><ul class="contas">${f().quandoPuder.map((q) => `<li class="conta${q.pago ? " feito" : ""}">
         <div class="conta-corpo"><span class="corpo"><span class="nome">${h(q.nome)}</span></span><span class="preco">${emReais(q.valor)}</span></div>
-        <button class="marcar" data-acao="quando-puder" data-id="${h(q.id)}" aria-pressed="${q.pago}" aria-label="${h(q.nome)} pago">${u.CAIXA}</button></li>`).join("")}</ul>` : ""}`;
+        <button class="marcar" data-acao="quando-puder" data-id="${h(q.id)}" aria-pressed="${q.pago}" aria-label="${h(q.nome)} pago">${u.CAIXA}</button></li>`).join("")}</ul></details>` : ""}`;
   }
 
   // ---------- Quem divide as contas ----------
@@ -82,97 +105,25 @@ export function criarFinancas(u) {
     return `${u.topoMes()}
       <section class="heroi"><p>${c.falta > 0.004 ? `${nome()} ainda precisa mandar` : c.falta < -0.004 ? `${nome()} mandou a mais` : `${nome()} está em dia`}</p>${numero(Math.abs(c.falta))}
         <progress max="${Math.max(c.total, 1)}" value="${Math.min(c.mandou, Math.max(c.total, 1))}" aria-label="Quanto já foi mandado"></progress></section>
-      <dl class="resumo">${linha("Ficou do mês anterior", c.saldoAnterior)}${linha("Metade das contas do mês", c.parte)}${c.acertos ? linha("Acertos combinados", c.acertos) : ""}${linha("Já mandou por Pix", -c.mandou)}</dl>
+      <dl class="resumo">${linha("Devia do mês anterior", c.saldoAnterior)}${linha(`Parte das contas de ${mesNome(mes)}`, c.parte)}${c.acertos ? linha("Acertos combinados", c.acertos) : ""}${linha("Já mandou", -c.mandou)}</dl>
       <div class="botoes"><button class="forte" data-acao="pix">Lançar Pix</button><button data-acao="acerto">Lançar acerto</button></div>
       <h2>Pix recebidos</h2>${pix.length ? `<ul class="contas">${pix.map((r) => `<li class="conta"><button class="conta-corpo" data-acao="excluir-pix" data-id="${h(r.id)}">
         <span class="quando">${r.data ? r.data.slice(8) : "?"}</span><span class="corpo"><span class="nome">${r.data ? dataBR(r.data) : "Sem data"}</span></span><span class="preco">${emReais(r.valor)}</span></button></li>`).join("")}</ul>` : `<p class="fraco">Nenhum Pix em ${mesNome(mes)}. Lance aqui cada valor que chegar.</p>`}
       ${acertos.length ? `<h2>Acertos</h2><ul class="contas">${acertos.map((a) => `<li class="conta"><button class="conta-corpo" data-acao="excluir-acerto" data-id="${h(a.id)}"><span class="corpo"><span class="nome">${h(a.descricao)}</span></span><span class="preco">${emReais(a.valor)}</span></button></li>`).join("")}</ul>` : ""}
-      <details><summary>De onde vem a metade (${contas.length} contas)</summary><ul class="contas">${contas.map((x) => `<li class="conta"><div class="conta-corpo"><span class="quando">${x.vencimento?.slice(8) ?? "?"}</span><span class="corpo"><span class="nome">${h(x.nome)}</span><span class="sub">${emReais(x.valor)} no total</span></span><span class="preco">${emReais(parteDaOutra(x))}</span></div></li>`).join("")}</ul></details>`;
-  }
-
-  // ---------- Previsão ----------
-  const dias = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
-  function pontos(p, inicio, fim) {
-    const porDia = new Map([[inicio, f().saldo.valor]]);
-    for (const l of p.linhas) porDia.set(l.data < inicio ? inicio : l.data, l.saldo);
-    const l = [...porDia].sort((a, b) => a[0].localeCompare(b[0]));
-    if (l.at(-1)[0] < fim) l.push([fim, l.at(-1)[1]]);
-    return l;
-  }
-  const curto = (v) => (Math.abs(v) >= 1000 ? `${String(Math.round(v / 100) / 10).replace(".", ",")} mil` : String(Math.round(v)));
-
-  function grafico(p, fim) {
-    const L = 360, A = 210, esq = 44, dir = 8, topo = 10, base = 24;
-    const a = pontos(p.emDia, p.inicio, fim), b = pontos(p.sozinho, p.inicio, fim);
-    const vals = [...a, ...b].map((x) => x[1]).concat(0);
-    const bruto = (Math.max(...vals) - Math.min(...vals)) / 4 || 1;
-    const ordem = 10 ** Math.floor(Math.log10(bruto));
-    const passo = [1, 2, 5, 10].map((n) => n * ordem).find((n) => n >= bruto);
-    const min = Math.floor(Math.min(...vals) / passo) * passo, max = Math.ceil(Math.max(...vals) / passo) * passo;
-    const total = Math.max(1, dias(p.inicio, fim));
-    const x = (d) => esq + (dias(p.inicio, d) / total) * (L - esq - dir);
-    const y = (v) => topo + ((max - v) / (max - min || 1)) * (A - topo - base);
-    const linha = (l) => l.map(([d, v], i) => (i ? `H${x(d).toFixed(1)}V${y(v).toFixed(1)}` : `M${x(d).toFixed(1)} ${y(v).toFixed(1)}`)).join("");
-    let grade = "";
-    for (let v = min; v <= max + passo / 2; v += passo) grade += `<line x1="${esq}" x2="${L - dir}" y1="${y(v)}" y2="${y(v)}" class="${Math.abs(v) < 1e-6 ? "zero" : "grade"}"/><text x="${esq - 6}" y="${y(v) + 4}" text-anchor="end">${curto(v)}</text>`;
-    const pular = Math.ceil(alcance / 6);
-    let n = 0;
-    for (let m = F.mesSeguinte(p.inicio.slice(0, 7)); `${m}-01` <= fim; m = F.mesSeguinte(m)) if (n++ % pular === 0) grade += `<text x="${x(`${m}-01`)}" y="${A - 6}">${mesNome(m).slice(0, 3)}</text>`;
-    series = { a, b, inicio: p.inicio, total, esq, larg: L - esq - dir, L, x, y };
-    return `<p id="leitura" class="fraco" aria-live="off">Toque no gráfico para ver o saldo de cada dia.</p>
-      <svg class="grafico" viewBox="0 0 ${L} ${A}" role="img" aria-label="Saldo previsto dia a dia nos dois cenários. Os valores estão na lista abaixo.">${grade}
-        <path class="serie s2" pathLength="1" d="${linha(b)}"/><path class="serie s1" pathLength="1" d="${linha(a)}"/>
-        <g id="mira" visibility="hidden"><line y1="${topo}" y2="${A - base}"/><circle class="s2" r="5"/><circle class="s1" r="5"/></g></svg>
-      <p class="chaves"><span class="s1">${nome()} em dia</span><span class="s2">Você paga tudo</span></p>`;
-  }
-
-  function lerGrafico(e) {
-    const svg = e.target.closest?.(".grafico");
-    if (!svg || !series) return;
-    const s = series, r = svg.getBoundingClientRect();
-    const n = Math.round(Math.min(1, Math.max(0, (((e.clientX - r.left) / r.width) * s.L - s.esq) / s.larg)) * s.total);
-    const d = u.somarDias(s.inicio, n);
-    const em = (l) => l.findLast((p) => p[0] <= d)[1];
-    const mira = svg.querySelector("#mira");
-    mira.setAttribute("visibility", "visible");
-    const linha = mira.querySelector("line");
-    linha.setAttribute("x1", s.x(d)); linha.setAttribute("x2", s.x(d));
-    for (const [c, l] of [["s1", s.a], ["s2", s.b]]) { const o = mira.querySelector(`circle.${c}`); o.setAttribute("cx", s.x(d)); o.setAttribute("cy", s.y(em(l))); }
-    document.querySelector("#leitura").innerHTML = `<strong>${dataBR(d)}</strong>: ${emReais(em(s.a))} com ${nome()} em dia, ${emReais(em(s.b))} pagando tudo`;
-  }
-
-  function telaPrevisao() {
-    let ate = u.hoje.slice(0, 7);
-    for (let i = 1; i < alcance; i++) ate = F.mesSeguinte(ate);
-    const fim = u.ultimoDiaDoMes(`${ate}-01`);
-    const p = F.previsoes(f(), ate, u.hoje);
-    const aberto = p.emDia.acaba ?? p.sozinho.acaba;
-    const faltando = [...Map.groupBy(p.emDia.semValor, (x) => x.nome)].map(([n, l]) => `${h(n)} (${l.map((x) => mesNome(x.mes).slice(0, 3)).join(", ")})`);
-    const entradas = f().entradas.filter((e) => !e.recebido || e.data >= u.somarDias(u.hoje, -45)).sort((a, b) => b.data.localeCompare(a.data));
-    return `<h1>Previsão</h1>
-      <section class="heroi"><p>${p.emDia.acaba ? `Mesmo com ${nome()} em dia, o dinheiro acaba em` : p.sozinho.acaba ? "Se você pagar tudo, o dinheiro acaba em" : "Menor saldo até o fim do período"}</p>
-        ${aberto ? `<strong class="valor">${dataBR(aberto)}</strong>` : numero(p.sozinho.menorSaldo.valor)}
-        <p class="fraco">Com ${nome()} em dia, o menor saldo é ${emReais(p.emDia.menorSaldo.valor)}, em ${dataBR(p.emDia.menorSaldo.data)}. Pagando tudo, ${emReais(p.sozinho.menorSaldo.valor)}, em ${dataBR(p.sozinho.menorSaldo.data)}.</p></section>
-      <div class="escolha" role="group" aria-label="Período">${[2, 3, 6, 12].map((n) => `<button data-acao="alcance" data-n="${n}" aria-pressed="${n === alcance}">${n} meses</button>`).join("")}</div>
-      ${grafico(p, fim)}
-      ${faltando.length ? `<p class="alerta">A previsão está melhor do que a realidade: falta o valor de ${faltando.join("; ")}.</p>` : ""}
-      <h2>Entradas</h2><ul class="contas">${entradas.map((e) => `<li class="conta${e.recebido ? " feito" : ""}"><button class="conta-corpo" data-acao="entrada" data-id="${h(e.id)}"><span class="quando">${e.data.slice(8)}</span>
-        <span class="corpo"><span class="nome">${h(e.descricao)}</span><span class="sub">${dataBR(e.data)}${e.aConfirmar && !e.recebido ? ", valor a confirmar" : ""}</span></span><span class="preco">${emReais(e.valor)}</span></button>
-        <button class="marcar" data-acao="receber" data-id="${h(e.id)}" aria-pressed="${e.recebido}" aria-label="Recebi ${h(e.descricao)}">${u.CAIXA}</button></li>`).join("")}</ul>
-      <div class="botoes"><button data-acao="entrada">Nova entrada</button></div>
-      <details><summary>Ver dia a dia, com ${nome()} em dia</summary><ul class="contas">${p.emDia.linhas.map((l) => `<li class="conta"><div class="conta-corpo"><span class="quando">${dm(l.data)}</span><span class="corpo"><span class="nome">${h(l.nome)}</span><span class="sub">${l.valor > 0 ? "+" : ""}${emReais(l.valor)}</span></span><span class="preco${l.saldo < 0 ? " alerta" : ""}">${emReais(l.saldo)}</span></div></li>`).join("")}</ul></details>`;
+      <details><summary>Ver as contas divididas (${contas.length})</summary><ul class="contas">${contas.map((x) => `<li class="conta"><div class="conta-corpo"><span class="quando">${x.vencimento?.slice(8) ?? "?"}</span><span class="corpo"><span class="nome">${h(x.nome)}</span><span class="sub">${emReais(x.valor)} no total</span></span><span class="preco">${emReais(parteDaOutra(x))}</span></div></li>`).join("")}</ul></details>`;
   }
 
   // ---------- Gastos ----------
   function telaGastos() {
     const g = F.gastosDoMes(F.comPrevistas(f(), u.mes), u.mes);
     const maior = g.categorias[0]?.valor ?? 1;
+    const barra = (c) => `<li><span>${h(c.nome)}</span><span class="preco">${emReais(c.valor)}</span><progress max="${maior}" value="${c.valor}" aria-label="${h(c.nome)}: ${Math.round((c.valor / g.total) * 100)}% do total"></progress></li>`;
     const x = f();
     return `${u.topoMes()}
-      <section class="heroi"><p>Seus gastos do mês</p>${numero(g.total)}
+      <section class="heroi"><p>Você gastou em ${mesNome(u.mes)}</p>${numero(g.total)}
         <p class="fraco">${g.entrou ? `É ${Math.round((g.total / g.entrou) * 100)}% dos ${emReais(g.entrou)} que entram no mês.` : "Sua parte das contas mais as compras."}</p></section>
-      <div class="botoes"><button class="forte" data-acao="gasto">Novo gasto</button></div>
-      ${g.categorias.length ? `<h2>Onde você mais gasta</h2><ul class="barras">${g.categorias.map((c) => `<li><span>${h(c.nome)}</span><span class="preco">${emReais(c.valor)}</span><progress max="${maior}" value="${c.valor}" aria-label="${h(c.nome)}: ${Math.round((c.valor / g.total) * 100)}% do total"></progress></li>`).join("")}</ul>` : ""}
+      <div class="botoes"><button class="forte" data-acao="gasto">Adicionar gasto</button></div>
+      ${g.categorias.length ? `<h2>Onde você mais gasta</h2><ul class="barras">${g.categorias.slice(0, 5).map(barra).join("")}</ul>${g.categorias.length > 5 ? `<details><summary>Ver as outras ${g.categorias.length - 5}</summary><ul class="barras">${g.categorias.slice(5).map(barra).join("")}</ul></details>` : ""}` : ""}
       ${g.compras.length ? `<details><summary>Ver as compras (${g.compras.length})</summary><ul class="contas">${[...g.compras].sort((a, b) => (b.data ?? "").localeCompare(a.data ?? "")).map((c) => `<li class="conta"><button class="conta-corpo" data-acao="excluir-gasto" data-id="${h(c.id)}"><span class="quando">${c.data ? dm(c.data) : ""}</span><span class="corpo"><span class="nome">${h(c.descricao)}</span><span class="sub">${[h(c.categoria), h(c.cartao), parcela(c)].filter(Boolean).join(", ")}</span></span><span class="preco">${emReais(c.valor)}</span></button></li>`).join("")}</ul></details>` : `<p class="fraco">As compras de cartão deste mês ainda não foram lançadas uma a uma.</p>`}
       <h2>Cartões</h2><ul class="barras">${x.cartoes.map((k) => `<li><span>${h(k.nome)} <span class="fraco">vence dia ${k.vencimento}</span></span><span class="preco">${emReais(Math.max(0, k.limite - k.usado))} livres</span>
         <progress max="${k.limite}" value="${k.usado}" aria-label="Limite usado"></progress><span class="fraco">${emReais(k.usado)} usados de ${emReais(k.limite)}</span><button class="leve" data-acao="cartao" data-id="${h(k.nome)}">Atualizar</button></li>`).join("")}</ul>
@@ -336,8 +287,7 @@ export function criarFinancas(u) {
 
   const com = (tela) => () => (f() ? tela() : semDados());
   return {
-    telas: { financas: com(telaMes), outra: com(telaOutra), previsao: com(telaPrevisao), gastos: com(telaGastos) },
-    lerGrafico,
+    telas: { financas: com(telaMes), outra: com(telaOutra), gastos: com(telaGastos) },
     // Uma linha só na tela Hoje, quando há conta vencida ou vencendo até amanhã.
     aviso() {
       if (!f()) return "";
@@ -349,7 +299,6 @@ export function criarFinancas(u) {
     acoes: {
       conta: (d) => janelaConta(d.id), pagar: (d) => janelaPagar(d.id), saldo: janelaSaldo, pix: janelaPix, acerto: janelaAcerto,
       entrada: (d) => janelaEntrada(d.id), receber: (d) => janelaReceber(d.id), gasto: janelaGasto, cartao: (d) => janelaCartao(d.id),
-      alcance: (d) => { alcance = Number(d.n); u.desenhar(); },
       "quando-puder": (d) => { const q = f().quandoPuder.find((x) => x.id === d.id); q.pago = !q.pago; if (q.pago) u.marcou(d.id); u.mudou(); },
       "excluir-pix": (d) => excluir("Excluir este Pix?", () => F.removerPix(f(), d.id, u.hoje)),
       "excluir-acerto": (d) => excluir("Excluir este acerto?", () => { f().outra.acertos = f().outra.acertos.filter((a) => a.id !== d.id); }),

@@ -123,19 +123,6 @@ details ol { margin: 0; padding-left: 1.6em; }
 .barras li { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; padding: 10px 0; }
 .barras progress { grid-column: 1 / -1; height: 8px; }
 .barras button { justify-self: end; min-height: 36px; }
-.escolha { display: flex; gap: 6px; margin: 20px 0 10px; }
-.escolha button { flex: 1; padding-inline: 4px; border-color: var(--risco); color: var(--fraco); }
-.escolha [aria-pressed=true] { border-color: var(--texto); color: var(--texto); font-weight: 650; }
-.grafico { display: block; width: 100%; height: auto; touch-action: pan-y; cursor: crosshair; }
-.grafico text { fill: var(--fraco); font-size: 11px; font-variant-numeric: tabular-nums; }
-.grafico .grade { stroke: #222226; } .grafico .zero { stroke: #7a7a83; }
-.grafico .serie { fill: none; stroke-width: 2; stroke-linejoin: round; }
-.grafico path.s1 { stroke: #3987e5; } .grafico path.s2 { stroke: #d95926; }
-#mira line { stroke: #fff; } #mira circle { stroke: #000; stroke-width: 2; } #mira .s1 { fill: #3987e5; } #mira .s2 { fill: #d95926; }
-#leitura { min-height: 2.8em; }
-.chaves { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: .9rem; }
-.chaves span::before { content: ""; display: inline-block; width: 16px; height: 3px; margin-right: 7px; vertical-align: middle; background: #3987e5; }
-.chaves .s2::before { background: #d95926; }
 
 /* Janelas e formulários */
 dialog { width: min(560px, 100%); max-width: 100%; max-height: 92dvh; margin: auto auto 0; border: 0; border-radius: 14px 14px 0 0; background: var(--placa); color: var(--texto); padding: 24px 18px calc(22px + env(safe-area-inset-bottom)); overflow-y: auto; }
@@ -193,7 +180,6 @@ main.inicio { gap: 18px; max-width: 520px; padding-block: calc(20px + env(safe-a
   .agora .caixa svg { animation: risca .3s .1s ease-out backwards; }
   .agora .nome { animation: corta .35s .12s ease-out backwards; }
   .festa i { animation: penacho .6s calc(sibling-index() * 45ms) var(--mola); }
-  .serie { stroke-dasharray: 1; animation: traca 1s var(--sai) both; }
   dialog[open] { animation: sobe .32s var(--sai); }
   dialog[open]::backdrop { animation: surge .25s; }
   #recado:not(:empty) { animation: sobe-recado .3s var(--mola); }
@@ -215,10 +201,19 @@ main.inicio { gap: 18px; max-width: 520px; padding-block: calc(20px + env(safe-a
 @keyframes risca { from { stroke-dashoffset: 1; } }
 @keyframes corta { from { background-size: 0 1.5px; color: var(--texto); } }
 @keyframes penacho { 40% { transform: skewX(-14deg) scaleY(2.6); } }
-@keyframes traca { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes sobe { from { translate: 0 40px; opacity: 0; } }
 @keyframes sobe-recado { from { translate: 0 16px; opacity: 0; } }
 @keyframes vai { to { translate: calc(-1 * var(--lado, 0px)) 0; opacity: 0; } }
 @keyframes vem { from { translate: var(--lado, 0px) 0; opacity: 0; } }
 .rodape { display: flex; justify-content: space-between; }
 .enviar { width: 100%; min-height: 52px; font-weight: 650; }
+
+/* Finanças: a soma do mês, uma linha por passo */
+.soma { background: var(--placa); border-radius: 10px; padding: 6px 16px; margin: 18px 0 12px; }
+.soma > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; }
+.soma dt b { display: inline-block; width: 22px; color: var(--fraco); }
+.soma dt button { min-height: 44px; font-size: .88rem; }
+.soma dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.soma .total { border-top: 1px solid #55555d; font-weight: 700; font-size: 1.12rem; }
+.soma .total dd { font-weight: 700; }
+.pagar { flex: none; border-color: #6d6d76; font-weight: 650; }

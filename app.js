@@ -512,8 +512,8 @@ function ticar(id) {
 }
 
 // Ordem das telas, para saber para que lado deslizar.
-const ORDEM = ["entrada", "inicio", "hoje", "quadro", "cursos", "financas", "outra", "previsao", "gastos", "ajustes"];
-const DE_FINANCAS = ["financas", "outra", "previsao", "gastos"];
+const ORDEM = ["entrada", "inicio", "hoje", "quadro", "cursos", "financas", "outra", "gastos", "ajustes"];
+const DE_FINANCAS = ["financas", "outra", "gastos"];
 function irPara(nova) {
   if (nova === aba && nova !== "hoje") { scrollTo({ top: 0, behavior: "smooth" }); return; }
   trocar(ORDEM.indexOf(nova) >= ORDEM.indexOf(aba) ? "frente" : "volta", () => {
@@ -540,7 +540,6 @@ const financas = criarFinancas({
   h, dataBR, opcoes, abrirJanela, recado, mudou, desenhar, topoMes, MESES, CAIXA,
   somarDias: A.somarDias, ultimoDiaDoMes: A.ultimoDiaDoMes, marcou: (id) => { recemFeito = id; }, confirmar,
 });
-for (const tipo of ["pointermove", "pointerdown"]) tela.addEventListener(tipo, financas.lerGrafico);
 
 const acoes = {
   entrar,
