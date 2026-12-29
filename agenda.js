@@ -266,7 +266,6 @@ export function lerArquivo(texto) {
   try { d = JSON.parse(texto); } catch { return null; }
   if (d?.cursos) return validarPlano(d) ? { tipo: "plano", plano: d } : null;
   if (d?.tarefas && !(Array.isArray(d.tarefas) && d.tarefas.every(tarefaValida))) return null;
-  if (d?.tarefas?.length && !d.plano) return { tipo: "tarefas", tarefas: d.tarefas };
   if (!d?.plano || !validarPlano(d.plano)) return null;
   const financas = d.financas ?? null;
   if (financas && !validarFinancas(financas)) return null;

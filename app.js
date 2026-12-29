@@ -264,7 +264,7 @@ function telaDia() {
       <span class="chama"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 5 5.500 5 10.500a5 5 0 01-10 0c0-2 1-3.500 2-4.500.3 1.500 1 2 1.500 2C10 8 10.500 5.500 12 3z"/></svg>${seq === 1 ? "1 dia completo seguido" : `${seq} dias completos seguidos`}</span></div></section>
     ${dia !== hoje ? `<div class="botoes"><button data-acao="ir-hoje">Voltar para hoje</button></div>` : (aba === "estudos" ? avisosHTML() : "")}
     ${dia > hoje ? `<p class="fraco">Este dia ainda não chegou. Você poderá ticar quando for a data.</p>` : ""}
-    ${l.length ? `<ul class="lista painel${l.some((i) => i.horario) ? "" : " sem-hora"}">${l.map(itemHTML).join("")}</ul>` : aba === "casa" && !itens.length ? `<section class="painel"><h2>Sua lista ainda não está aqui</h2><p class="fraco">Escolha o arquivo <strong>tarefas-de-casa.json</strong>. As tarefas entram na hora.</p><div class="botoes"><button class="forte" data-acao="importar">Enviar minha lista</button></div></section>` : `<p class="fraco">${g.vazio}</p>`}
+    ${l.length ? `<ul class="lista painel${l.some((i) => i.horario) ? "" : " sem-hora"}">${l.map(itemHTML).join("")}</ul>` : aba === "casa" && !itens.length ? `<section class="painel"><h2>Sua lista ainda não está aqui</h2><p class="fraco">Escolha o arquivo <strong>meus-dados.json</strong>. As tarefas entram na hora e o resto continua igual.</p><div class="botoes"><button class="forte" data-acao="importar">Enviar minha lista</button></div></section>` : `<p class="fraco">${g.vazio}</p>`}
     <div class="botoes">${g.novo ? `<button class="forte" data-acao="tarefa">${g.novo}</button>` : `<button class="forte" data-acao="aba" data-aba="cursos">Meus cursos</button>`}</div>
     ${dia === hoje && s.total ? `<section class="painel"><h2>Esta semana</h2><p class="fraco">${s.feitas} de ${s.total} ${g.feitos}.${s.fraca && aba === "estudos" ? ` O que mais ficou para trás: <strong>${h(s.fraca.area)}</strong> (${s.fraca.feitas} de ${s.fraca.total}).` : ""}</p>${barrasDaSemana(porDia)}</section>` : ""}
     ${dia === hoje && itens.length ? `<section class="painel"><h2>Constância</h2>${constancia(porDia)}<p class="fraco">Cada quadrado é um dia. Quanto mais forte a cor, mais você cumpriu.</p></section>` : ""}`;
@@ -560,7 +560,6 @@ seletor.addEventListener("change", async () => {
   const vazio = { marcacoes: {}, tarefas: [], meusCursos: [], avisosVistos: [], financas: null };
   const aplicar = () => {
     if (lido.tipo === "backup") estado = lido.estado;
-    else if (lido.tipo === "tarefas") estado.tarefas = A.juntarTarefas(estado.tarefas, lido.tarefas);
     else {
       const { contas, lancamentos, ...atual } = estado ?? {}; // campos da versão antiga
       estado = { ...vazio, ...atual, plano: lido.plano, ...(lido.financas && { financas: lido.financas }) };
@@ -571,17 +570,25 @@ seletor.addEventListener("change", async () => {
     mudou();
     recado("Arquivo importado.");
   };
-  if (!estado && lido.tipo === "tarefas") { recado("Envie primeiro o arquivo meus-dados.json. Depois, este."); return; }
   if (!estado) { aplicar(); return; }
-  if (lido.tipo === "tarefas") {
+  if (lido.tipo === "dados") {
+    // O mesmo arquivo serve para atualizar: entra só o que falta. Trocar tudo é escolha à parte.
     const juntas = A.juntarTarefas(estado.tarefas, lido.tarefas), n = juntas.length - estado.tarefas.length;
-    if (!n && juntas.some((x, i) => x !== estado.tarefas[i])) { aplicar(); recado("Pronto: as tarefas agora começam antes."); return; }
-    if (!n) { recado("Estas tarefas já estão no app."); return; }
-    confirmar("Adicionar tarefas", `${n === 1 ? "1 tarefa entra" : `${n} tarefas entram`} no app. Finanças, estudos e o que você já marcou continuam iguais.`, "Adicionar", aplicar);
+    const antes = juntas.some((x, i) => i < estado.tarefas.length && x !== estado.tarefas[i]), semFinancas = !estado.financas && lido.financas;
+    const novo = [n && (n === 1 ? "1 tarefa" : `${n} tarefas`), antes && "datas das tarefas", semFinancas && "suas finanças"].filter(Boolean).join(" e ");
+    abrirJanela("Atualizar o app", `<p>${novo ? `Entra no app: <strong>${novo}</strong>. O que você já marcou, mudou ou pagou continua igual.` : "O app já tem tudo o que está neste arquivo."}</p>
+      <details><summary>Quero trocar tudo pelo arquivo</summary><p class="alerta">Estudos e finanças voltam a ser os do arquivo. Pagamentos, Pix, gastos e entradas que você lançou no app se perdem.</p>
+      <div class="botoes"><button value="trocar">Trocar tudo</button></div></details>`, (_, form, valor) => {
+      if (valor === "trocar") { aplicar(); return; }
+      if (!novo) return;
+      estado.tarefas = juntas;
+      if (semFinancas) estado.financas = lido.financas;
+      mudou();
+      recado("App atualizado.");
+    }, { salvar: novo ? "Atualizar" : "Entendi" });
     return;
   }
   confirmar("Importar arquivo", lido.tipo === "plano" ? "O plano de estudos será trocado pelo do arquivo. Suas marcações, tarefas e finanças continuam."
-    : lido.tipo === "dados" ? `O plano de estudos${estado.financas ? " e todas as finanças serão trocados pelos do arquivo, inclusive os pagamentos que você marcou no app" : " será trocado e as finanças entram no app"}. Suas marcações e tarefas da rotina continuam${lido.tarefas.length ? ", e as tarefas do arquivo que faltarem são adicionadas" : ""}.`
     : `Tudo o que está no app será trocado pelo backup: ${Object.keys(lido.estado.marcacoes).length} marcações, ${lido.estado.tarefas.length} tarefas, ${lido.estado.meusCursos.length} cursos novos e ${lido.estado.financas ? "as finanças" : "nenhuma finança"}.`, "Substituir", aplicar);
 });
 
