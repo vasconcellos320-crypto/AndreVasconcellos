@@ -5,6 +5,7 @@ import * as banco from "./banco.js";
 import { criarFinancas } from "./telas-financas.js";
 import { virarMes, saudeFinanceira } from "./financas.js";
 import { montarGladiador } from "./gladiador.js";
+import { FRASES } from "./frases.js";
 import { emReais } from "./motor-financas.js";
 
 const tela = document.querySelector("#tela");
@@ -130,6 +131,7 @@ async function entrar() {
 
 const telaEntrada = () => `
   <div class="logo" role="img" aria-label="AV, Andre Vasconcellos">${["soldado", "letra-a", "letra-v", "nome-logo"].map((c) => `<img class="${c}" src="./imagens/logo.webp" alt="">`).join("")}</div>
+  <p class="frase">${h(A.fraseDoDia(FRASES, hoje))}</p>
   <button class="entrar" data-acao="entrar">Entrar</button>`;
 
 // Imagens com movimento, todas da Grécia antiga: pergaminhos, Hércules, templo; e a nota que corre por dentro de MONEY.
@@ -208,14 +210,13 @@ function avisoBackup() {
 function itemHTML(i) {
   const futuro = i.data > hoje;
   const [inicio, fim] = (i.horario ?? "").split(" às ");
-  const partes = [i.tipo === "habito" ? "" : `<b>${h(i.area)}</b>`, h(i.detalhe), i.desde ? `<span class="alerta">desde ${dataBR(i.desde)}</span>` : ""];
+  const partes = [i.tipo === "habito" || i.area === GRUPOS[aba]?.tipo ? "" : `<b>${h(i.area)}</b>`, h(i.detalhe), i.desde ? `<span class="alerta">desde ${dataBR(i.desde)}</span>` : ""];
   return `<li class="item ${classe(i.area)}${i.feito ? " feito" : ""}">
     <button class="tique" data-acao="ticar" data-id="${h(i.id)}" aria-pressed="${i.feito}"${futuro ? " disabled" : ""}>
       <span class="hora">${h(inicio)}${fim ? `<small>até ${h(fim)}</small>` : ""}</span>
       <span class="corpo"><span class="nome">${h(i.titulo)}</span><span class="sub">${partes.filter(Boolean).join(", ")}</span></span>${CAIXA}
     </button>
-    ${i.tarefaId ? `<div class="lado">
-      <button data-acao="tarefa" data-id="${h(i.tarefaId)}" aria-label="Editar ${h(i.titulo)}">Editar</button></div>` : ""}
+    ${i.tarefaId ? `<button class="lapis" data-acao="tarefa" data-id="${h(i.tarefaId)}" aria-label="Editar ${h(i.titulo)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.500L16.500 4l3.500 3.500L8.500 19zM14 6.500l3.500 3.500"/></svg></button>` : ""}
   </li>`;
 }
 
@@ -263,7 +264,7 @@ function telaDia() {
       <span class="chama"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 5 5.500 5 10.500a5 5 0 01-10 0c0-2 1-3.500 2-4.500.3 1.500 1 2 1.500 2C10 8 10.500 5.500 12 3z"/></svg>${seq === 1 ? "1 dia completo seguido" : `${seq} dias completos seguidos`}</span></div></section>
     ${dia !== hoje ? `<div class="botoes"><button data-acao="ir-hoje">Voltar para hoje</button></div>` : (aba === "estudos" ? avisosHTML() : "")}
     ${dia > hoje ? `<p class="fraco">Este dia ainda não chegou. Você poderá ticar quando for a data.</p>` : ""}
-    ${l.length ? `<ul class="lista painel">${l.map(itemHTML).join("")}</ul>` : `<p class="fraco">${g.vazio}</p>`}
+    ${l.length ? `<ul class="lista painel${l.some((i) => i.horario) ? "" : " sem-hora"}">${l.map(itemHTML).join("")}</ul>` : `<p class="fraco">${g.vazio}</p>`}
     <div class="botoes">${g.novo ? `<button class="forte" data-acao="tarefa">${g.novo}</button>` : `<button class="forte" data-acao="aba" data-aba="cursos">Meus cursos</button>`}</div>
     ${dia === hoje && s.total ? `<section class="painel"><h2>Esta semana</h2><p class="fraco">${s.feitas} de ${s.total} ${g.feitos}.${s.fraca && aba === "estudos" ? ` O que mais ficou para trás: <strong>${h(s.fraca.area)}</strong> (${s.fraca.feitas} de ${s.fraca.total}).` : ""}</p>${barrasDaSemana(porDia)}</section>` : ""}
     ${dia === hoje && itens.length ? `<section class="painel"><h2>Constância</h2>${constancia(porDia)}<p class="fraco">Cada quadrado é um dia. Quanto mais forte a cor, mais você cumpriu.</p></section>` : ""}`;
@@ -285,10 +286,11 @@ function telaQuadro() {
     if (!d.startsWith(mes)) { celulas += "<div></div>"; continue; }
     const l = agenda.porDia.get(d) ?? [];
     const contam = l.filter((i) => !i.livre);
+    const casa = doGrupo(d, "casa"), muitas = casa.length > 1; // várias tarefas de casa viram uma linha só
     const feitas = contam.filter((i) => i.feito).length;
     celulas += `<button class="dia${d === hoje ? " hoje" : ""}" data-acao="abrir-dia" data-dia="${d}">
       <span class="num">${Number(d.slice(8))}${d <= hoje && contam.length ? `<small>${feitas} de ${contam.length}</small>` : ""}</span>
-      ${l.filter((i) => i.tipo !== "habito").map((i) => `<span class="bloco ${classe(i.area)}"><b>${i.feito ? "✓ " : ""}${h(i.horario === "Almoço" ? `Almoço, ${tempo(i.horas)}` : i.horario || (i.tipo === "estudo" ? tempo(i.horas) : i.area))}</b><span>${h(i.titulo.replace(/^OBMEP [^,]+, |^OBMEP /, ""))}</span></span>`).join("")}
+      ${l.filter((i) => i.tipo !== "habito" && !(muitas && casa.includes(i))).map((i) => `<span class="bloco ${classe(i.area)}"><b>${i.feito ? "✓ " : ""}${h(i.horario === "Almoço" ? `Almoço, ${tempo(i.horas)}` : i.horario || (i.tipo === "estudo" ? tempo(i.horas) : i.area))}</b><span>${h(i.titulo.replace(/^OBMEP [^,]+, |^OBMEP /, ""))}</span></span>`).join("")}${muitas ? `<span class="bloco a-casa"><b>Casa</b><span>${casa.filter((i) => i.feito).length} de ${casa.length}</span></span>` : ""}
     </button>`;
   }
   return `${topoMes()}
@@ -364,24 +366,30 @@ janela.addEventListener("submit", (e) => {
   else janela.close();
 });
 
+const caixasDeDias = (marcados) => `<div class="dias">${[...A.DIAS.slice(1), "Dom"].map((d) =>
+  `<label><input type="checkbox" name="d-${d}" aria-label="${SEMANA[d]}"${marcados.includes(d) ? " checked" : ""}><span>${d}</span></label>`).join("")}</div>`;
 function janelaTarefa(id) {
   const t = estado.tarefas.find((x) => x.id === id);
-  const repete = [["nao", "Não repete"], ["dia", "Todo dia"], ["uteis", "Segunda a sexta"], ["semana", "Toda semana, neste dia"], ["mes", "Todo mês, neste dia"]];
+  const repete = [["nao", "Não repete"], ["dia", "Todo dia"], ["uteis", "Segunda a sexta"], ["dias", "Alguns dias da semana"], ["semana", "Toda semana, neste dia"], ["mes", "Todo mês, neste dia"]];
   const fixa = t && t.repete !== "nao"; // mudar a repetição bagunçaria as marcas antigas
   const treino = (t?.grupo ?? GRUPOS[aba]?.tipo) === "Treino";
   abrirJanela(treino ? (t ? "Editar treino" : "Novo treino") : t ? "Editar tarefa" : "Nova tarefa", `
     <label>O que é?<input name="nome" required maxlength="80" value="${h(t?.nome)}" placeholder="${treino ? "Ex.: corrida" : "Ex.: lavar roupa"}"></label>
     <label>Tipo<select name="grupo">${opcoes(["Casa", "Treino", "Pessoal", "Trabalho"].map((x) => [x, x]), t?.grupo ?? GRUPOS[aba]?.tipo ?? "Casa")}</select></label>
-    ${fixa ? `<p class="fraco">${repete.find((r) => r[0] === t.repete)[1]}, desde ${dataBR(t.inicio)}. Para mudar a repetição, exclua e crie de novo.</p>` : `
+    ${fixa ? `<p class="fraco">${t.repete === "dias" ? t.dias.join(", ") : repete.find((r) => r[0] === t.repete)[1]}, desde ${dataBR(t.inicio)}. Para mudar a repetição, exclua e crie de novo.</p>` : `
     <div class="dupla"><label>Dia<input type="date" name="inicio" required value="${t?.inicio ?? (dia < hoje ? hoje : dia)}"></label>
-    <label>Repete?<select name="repete">${opcoes(repete, t?.repete ?? "nao")}</select></label></div>`}
+    <label>Repete?<select name="repete">${opcoes(repete, t?.repete ?? "nao")}</select></label></div>
+    <fieldset class="so-dias"><legend>Quais dias?</legend>${caixasDeDias([])}</fieldset>`}
     <label>Horário (se quiser)<input type="time" name="horario" value="${h(t?.horario?.replace("h", ":").padStart(t?.horario ? 5 : 0, "0"))}"></label>`,
   (d) => {
     const nome = d.nome.trim();
     if (!nome) return "Escreva o nome da tarefa.";
     const horario = d.horario ? d.horario.replace(/^0/, "").replace(":", "h") : "";
-    if (t) Object.assign(t, { ...d, nome, horario });
-    else estado.tarefas.push({ id: novoId(), ...d, nome, horario });
+    const { grupo, inicio, repete } = d, dias = A.DIAS.filter((x) => d[`d-${x}`]);
+    if (repete === "dias" && !dias.length) return "Escolha pelo menos um dia.";
+    const campos = { nome, grupo, horario, ...(!fixa && { inicio, repete, ...(repete === "dias" && { dias }) }) };
+    if (t) Object.assign(t, campos);
+    else estado.tarefas.push({ id: novoId(), ...campos });
     mudou();
   }, { excluir: t && (() => {
     // Repetida: para de aparecer a partir de hoje, mas o que já passou continua.
@@ -409,8 +417,7 @@ function janelaCurso(id, { ativar = false, base = {} } = {}) {
       <label>Terminar em até<select name="prazo">${opcoes(meses, mesAtual)}</select></label></div>
     <label>Onde encaixar<select name="substitui">${opcoes([["", "Horário extra"], ...materias.map((a) => [a, `No lugar de ${a}`])], v.substitui ?? "")}</select></label>
     <div id="sugestao" aria-live="polite"></div>
-    <fieldset><legend>Dias da semana</legend><div class="dias">${[...A.DIAS.slice(1), "Dom"].map((d) =>
-      `<label><input type="checkbox" name="d-${d}" aria-label="${SEMANA[d]}"${v.dias.includes(d) ? " checked" : ""}><span>${d}</span></label>`).join("")}</div></fieldset>
+    <fieldset><legend>Dias da semana</legend>${caixasDeDias(v.dias)}</fieldset>
     <div class="dupla"><label>Horas por dia<input name="horasDia" inputmode="decimal" value="${v.horasDia ? num(v.horasDia) : ""}"></label>
       <label>Horário (se quiser)<input type="time" name="horario" value="${h(v.horario ? v.horario.replace("h", ":").padStart(5, "0") : "")}"></label></div>
     <p id="previsao" class="fraco" aria-live="polite"></p>
@@ -553,18 +560,27 @@ seletor.addEventListener("change", async () => {
   const vazio = { marcacoes: {}, tarefas: [], meusCursos: [], avisosVistos: [], financas: null };
   const aplicar = () => {
     if (lido.tipo === "backup") estado = lido.estado;
+    else if (lido.tipo === "tarefas") estado.tarefas = A.juntarTarefas(estado.tarefas, lido.tarefas);
     else {
       const { contas, lancamentos, ...atual } = estado ?? {}; // campos da versão antiga
       estado = { ...vazio, ...atual, plano: lido.plano, ...(lido.financas && { financas: lido.financas }) };
+      estado.tarefas = A.juntarTarefas(estado.tarefas, lido.tarefas);
     }
     estado.primeiroUso ??= hoje;
     navigator.storage?.persist?.();
     mudou();
     recado("Arquivo importado.");
   };
+  if (!estado && lido.tipo === "tarefas") { recado("Envie primeiro o arquivo meus-dados.json. Depois, este."); return; }
   if (!estado) { aplicar(); return; }
+  if (lido.tipo === "tarefas") {
+    const n = A.juntarTarefas(estado.tarefas, lido.tarefas).length - estado.tarefas.length;
+    if (!n) { recado("Estas tarefas já estão no app."); return; }
+    confirmar("Adicionar tarefas", `${n === 1 ? "1 tarefa entra" : `${n} tarefas entram`} no app. Finanças, estudos e o que você já marcou continuam iguais.`, "Adicionar", aplicar);
+    return;
+  }
   confirmar("Importar arquivo", lido.tipo === "plano" ? "O plano de estudos será trocado pelo do arquivo. Suas marcações, tarefas e finanças continuam."
-    : lido.tipo === "dados" ? `O plano de estudos${estado.financas ? " e todas as finanças serão trocados pelos do arquivo, inclusive os pagamentos que você marcou no app" : " será trocado e as finanças entram no app"}. Suas marcações e tarefas da rotina continuam.`
+    : lido.tipo === "dados" ? `O plano de estudos${estado.financas ? " e todas as finanças serão trocados pelos do arquivo, inclusive os pagamentos que você marcou no app" : " será trocado e as finanças entram no app"}. Suas marcações e tarefas da rotina continuam${lido.tarefas.length ? ", e as tarefas do arquivo que faltarem são adicionadas" : ""}.`
     : `Tudo o que está no app será trocado pelo backup: ${Object.keys(lido.estado.marcacoes).length} marcações, ${lido.estado.tarefas.length} tarefas, ${lido.estado.meusCursos.length} cursos novos e ${lido.estado.financas ? "as finanças" : "nenhuma finança"}.`, "Substituir", aplicar);
 });
 

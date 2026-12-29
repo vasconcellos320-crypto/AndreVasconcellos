@@ -80,12 +80,13 @@ export function cargaPorDia(itens, inicio, semanas) {
 }
 
 // ---------- Tarefas ----------
-// tarefa: { id, nome, inicio, fim, repete: "nao"|"dia"|"uteis"|"semana"|"mes", horario }
+// tarefa: { id, nome, inicio, fim, repete: "nao"|"dia"|"uteis"|"dias"|"semana"|"mes", dias, horario, momento }
 export function tarefaCaiEm(t, data) {
   if (data < t.inicio || (t.fim && data > t.fim)) return false;
   const d = diaSemana(data);
   if (t.repete === "dia") return true;
   if (t.repete === "uteis") return d !== "Sáb" && d !== "Dom";
+  if (t.repete === "dias") return t.dias.includes(d);
   if (t.repete === "semana") return d === diaSemana(t.inicio);
   if (t.repete === "mes") {
     const dia = Math.min(Number(t.inicio.slice(8)), Number(ultimoDiaDoMes(data).slice(8)));
@@ -97,7 +98,7 @@ export function tarefaCaiEm(t, data) {
 function itensDeTarefas(tarefas, marcacoes, hoje, ate) {
   const saida = [];
   const novo = (t, id, data, extra) => ({
-    id, data, tipo: "tarefa", tarefaId: t.id, area: t.grupo ?? "Casa", titulo: t.nome, detalhe: "",
+    id, data, tipo: "tarefa", tarefaId: t.id, area: t.grupo ?? "Casa", titulo: t.nome, detalhe: t.momento ?? "",
     horario: t.horario ?? "", horas: null, feito: marcacoes[id]?.status === "Feito", ...extra,
   });
   for (const t of tarefas) {
@@ -252,15 +253,22 @@ export function validarPlano(p) {
 }
 
 // Aceita: plano.json, meus-dados.json (plano e finanças) e backup.
+const REPETE = ["nao", "dia", "uteis", "dias", "semana", "mes"];
+const tarefaValida = (t) => /^[\w-]+$/.test(t?.id) && typeof t.nome === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t.inicio) && REPETE.includes(t.repete)
+  && (t.repete !== "dias" || (Array.isArray(t.dias) && t.dias.length > 0 && t.dias.every((d) => DIAS.includes(d))));
+// Junta as tarefas do arquivo com as do app. A que já existe fica como está, para não perder o que ele mudou.
+export const juntarTarefas = (atuais, novas = []) => [...atuais, ...novas.filter((n) => !atuais.some((t) => t.id === n.id))];
 export function lerArquivo(texto) {
   let d;
   try { d = JSON.parse(texto); } catch { return null; }
   if (d?.cursos) return validarPlano(d) ? { tipo: "plano", plano: d } : null;
+  if (d?.tarefas && !(Array.isArray(d.tarefas) && d.tarefas.every(tarefaValida))) return null;
+  if (d?.tarefas?.length && !d.plano) return { tipo: "tarefas", tarefas: d.tarefas };
   if (!d?.plano || !validarPlano(d.plano)) return null;
   const financas = d.financas ?? null;
   if (financas && !validarFinancas(financas)) return null;
   if (financas) prepararFinancas(financas);
-  if (!d.marcacoes) return financas ? { tipo: "dados", plano: d.plano, financas } : null;
+  if (!d.marcacoes) return financas ? { tipo: "dados", plano: d.plano, financas, tarefas: d.tarefas ?? [] } : null;
   const { plano, marcacoes, tarefas = [], meusCursos = [], avisosVistos = [] } = d;
   if (typeof marcacoes !== "object" || Array.isArray(marcacoes)) return null;
   if (![tarefas, meusCursos, avisosVistos].every(Array.isArray)) return null;
@@ -300,4 +308,10 @@ export function nivelGeral(rotina, dinheiro) {
   const media = (l) => { const v = l.filter((x) => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
   const a = media(rotina);
   return a === null ? null : Math.round(media([a, media(dinheiro)]) * 100);
+}
+
+// Uma frase por dia do ano; em ano bissexto, o dia 366 repete a última.
+export function fraseDoDia(frases, hoje) {
+  const [a, m, d] = hoje.split("-").map(Number);
+  return frases[Math.min((Date.UTC(a, m - 1, d) - Date.UTC(a, 0, 1)) / 864e5, frases.length - 1)];
 }
