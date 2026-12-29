@@ -2,6 +2,9 @@
 import { hojeLocal } from "./motor.js";
 import * as A from "./agenda.js";
 import * as banco from "./banco.js";
+import { criarFinancas } from "./telas-financas.js";
+import { virarMes } from "./financas.js";
+import { emReais } from "./motor-financas.js";
 
 const tela = document.querySelector("#tela");
 const abas = document.querySelector("#abas");
@@ -19,6 +22,8 @@ let area = "rotina"; // Rotina e Finanças têm barras diferentes
 let dia = hoje;
 let mes = hoje.slice(0, 7);
 let agenda = null;
+let recemFeito = null; // o que acabou de ser ticado, para animar só ele
+const CAIXA = `<span class="caixa" aria-hidden="true"><svg viewBox="0 0 24 24"><path pathLength="1" d="M5 12.5l5 5L19.5 7"/></svg></span>`;
 let aoEnviar = null; // o que fazer quando o formulário da janela for salvo
 
 // ---------- Ajudas ----------
@@ -29,7 +34,6 @@ function calcularHoje() {
 const h = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const dataBR = (iso) => iso.split("-").reverse().join("/");
 const num = (n) => String(Math.round(n * 100) / 100).replace(".", ",");
-const reais = (c) => (c / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const classe = (area) => "a-" + area.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]+/g, "-");
 const novoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const tempo = (horas) => {
@@ -50,6 +54,7 @@ function recado(texto) {
 }
 
 function mudou() {
+  if (estado.financas) virarMes(estado.financas, hoje.slice(0, 7));
   agenda = A.montarAgenda(estado, hoje);
   desenhar();
   banco.gravar(estado).catch(() => recado("Não consegui salvar neste aparelho. Faça um backup agora."));
@@ -66,17 +71,62 @@ function desenhar() {
   for (const b of abas.children) {
     b.toggleAttribute("aria-current", b.dataset.aba === aba);
     b.hidden = !!b.dataset.area && b.dataset.area !== area;
+    if (b.dataset.aba === "outra" && estado.financas) b.querySelector("span").textContent = estado.financas.pessoas.outra;
   }
-  tela.innerHTML = { inicio: telaInicio, hoje: telaHoje, quadro: telaQuadro, cursos: telaCursos, financas: telaFinancas, ajustes: telaAjustes }[aba]();
+  tela.innerHTML = { inicio: telaInicio, hoje: telaHoje, quadro: telaQuadro, cursos: telaCursos, ...financas.telas, ajustes: telaAjustes }[aba]();
+  if (recemFeito) {
+    tela.querySelector(`[data-id="${CSS.escape(recemFeito)}"]`)?.closest("li")?.classList.add("agora");
+    if (aba === "hoje" && tela.querySelector(".marcas.completa")) tela.querySelector(".marcas").classList.add("festa");
+    recemFeito = null;
+  }
+}
+
+// ---------- Movimento ----------
+const calmo = matchMedia("(prefers-reduced-motion: reduce)");
+// Troca de tela deslizando para o lado certo. Sem suporte, ou com movimento reduzido, troca direto.
+function trocar(direcao, fazer) {
+  if (calmo.matches || !document.startViewTransition) { fazer(); contarValores(); return; }
+  document.documentElement.dataset.direcao = direcao;
+  const v = document.startViewTransition(fazer);
+  v.updateCallbackDone.then(contarValores, () => {});
+  v.ready.catch(() => {});
+  v.finished.catch(() => {});
+}
+// O número principal da tela sobe até o valor.
+function contarValores() {
+  if (calmo.matches) return;
+  for (const el of tela.querySelectorAll(".valor[data-valor]")) {
+    const fim = Number(el.dataset.valor), final = el.textContent, t0 = performance.now();
+    const passo = (t) => {
+      const p = Math.min(1, (t - t0) / 600);
+      if (!el.isConnected) return;
+      el.textContent = p < 1 ? emReais(fim * (1 - (1 - p) ** 3)) : final;
+      if (p < 1) requestAnimationFrame(passo);
+    };
+    requestAnimationFrame(passo);
+  }
+}
+let entrando = false;
+async function entrar() {
+  if (entrando) return;
+  entrando = true;
+  if (!calmo.matches) {
+    tela.classList.add("abrindo");
+    await Promise.allSettled(tela.getAnimations({ subtree: true }).map((a) => a.finished));
+  }
+  aba = "inicio";
+  desenhar();
+  entrando = false;
 }
 
 const telaEntrada = () => `
-  <img src="./imagens/logo.webp" alt="AV, Andre Vasconcellos" width="819" height="1456">
-  <button class="entrar" data-acao="aba" data-aba="inicio">Entrar</button>`;
+  <div class="logo" role="img" aria-label="AV, Andre Vasconcellos">${["soldado", "letra-a", "letra-v", "nome-logo"].map((c) => `<img class="${c}" src="./imagens/logo.webp" alt="">`).join("")}</div>
+  <button class="entrar" data-acao="entrar">Entrar</button>`;
 
 const porta = (destino, imagem, nome) => `<button class="porta" data-acao="aba" data-aba="${destino}">
   <img src="./imagens/${imagem}.webp" alt=""><span>${nome}</span></button>`;
-const telaInicio = () => porta("hoje", "rotina", "Rotina") + porta("financas", "financas", "Finanças");
+const telaInicio = () => porta("hoje", "rotina", "Rotina") + porta("financas", "financas", "Finanças")
+  + `<button class="leve" data-acao="aba" data-aba="ajustes">Ajustes e backup</button>`;
 
 // O app da Tela de Início não enxerga o que foi salvo no Safari: primeiro instala, depois importa.
 const local = location.hostname === "localhost";
@@ -91,8 +141,8 @@ const telaInstalar = () => `
 
 const telaImportar = () => `
   <h1>Minha rotina</h1>
-  <p>Para começar, escolha o arquivo <strong>plano.json</strong> ou um backup seu. Ele fica só neste aparelho.</p>
-  <div class="botoes"><button class="forte" data-acao="importar">Importar plano</button></div>`;
+  <p>Para começar, escolha o arquivo <strong>meus-dados.json</strong> ou um backup seu. Ele fica só neste aparelho.</p>
+  <div class="botoes"><button class="forte" data-acao="importar">Importar meus dados</button></div>`;
 
 function avisosHTML() {
   return A.avisosDeTermino(estado, agenda, hoje).map((a) => `
@@ -116,15 +166,15 @@ function avisoBackup() {
 function itemHTML(i) {
   const futuro = i.data > hoje;
   const link = linkSeguro(i.link);
-  const partes = [i.horario, i.tipo === "estudo" || i.tipo === "tarefa" || i.tipo === "conta" ? `<b>${h(i.area)}</b>` : "",
-    i.valor ? reais(i.valor) : "", h(i.detalhe), i.desde ? `<span class="alerta">${i.tipo === "conta" ? "venceu em" : "desde"} ${dataBR(i.desde)}</span>` : ""];
+  const [inicio, fim] = (i.horario ?? "").split(" às ");
+  const partes = [i.tipo === "habito" ? "" : `<b>${h(i.area)}</b>`, h(i.detalhe), i.desde ? `<span class="alerta">desde ${dataBR(i.desde)}</span>` : ""];
   return `<li class="item ${classe(i.area)}${i.feito ? " feito" : ""}">
     <button class="tique" data-acao="ticar" data-id="${h(i.id)}" aria-pressed="${i.feito}"${futuro ? " disabled" : ""}>
-      <span class="caixa" aria-hidden="true">${i.feito ? "✓" : ""}</span>
-      <span class="corpo"><span class="nome">${h(i.titulo)}</span><span class="sub">${partes.filter(Boolean).join(" · ")}</span></span>
+      <span class="hora">${h(inicio)}${fim ? `<small>até ${h(fim)}</small>` : ""}</span>
+      <span class="corpo"><span class="nome">${h(i.titulo)}</span><span class="sub">${partes.filter(Boolean).join(", ")}</span></span>${CAIXA}
     </button>
     ${link || i.tarefaId ? `<div class="lado">
-      ${link ? `<a href="${h(link)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir o curso ${h(i.titulo)}">Abrir</a>` : ""}
+      ${link ? `<a href="${h(link)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir o curso ${h(i.titulo)}">Abrir o curso</a>` : ""}
       ${i.tarefaId ? `<button data-acao="tarefa" data-id="${h(i.tarefaId)}" aria-label="Editar ${h(i.titulo)}">Editar</button>` : ""}</div>` : ""}
   </li>`;
 }
@@ -134,17 +184,19 @@ function telaHoje() {
   const feitas = l.filter((i) => i.feito).length;
   const s = A.resumoSemana(agenda.itens, hoje);
   return `
-    <div class="topo">
+    <header class="dia-topo">
+      <span class="numero" aria-hidden="true">${Number(dia.slice(8))}</span>
+      <h1><span class="so-leitor">${porExtenso(dia)}</span><span aria-hidden="true">${SEMANA[A.diaSemana(dia)]}<br>${MESES[dia.slice(5, 7) - 1]}</span></h1>
       <button class="seta" data-acao="dia" data-n="-1" aria-label="Dia anterior">‹</button>
-      <div><h1>${porExtenso(dia)}</h1><span class="fraco">${dia === hoje ? "Hoje" : dataBR(dia)} · ${feitas} de ${l.length} feitas</span></div>
       <button class="seta" data-acao="dia" data-n="1" aria-label="Próximo dia">›</button>
-    </div>
-    <progress max="${l.length || 1}" value="${feitas}" aria-label="Progresso do dia"></progress>
-    ${dia !== hoje ? `<div class="botoes"><button data-acao="ir-hoje">Voltar para hoje</button></div>` : avisoBackup() + avisosHTML()}
+    </header>
+    <div class="marcas${l.length && feitas === l.length ? " completa" : ""}" aria-hidden="true">${l.map((_, n) => `<i${n < feitas ? ' class="cheia"' : ""}></i>`).join("")}</div>
+    <p class="fraco">${l.length && feitas === l.length ? "Dia completo." : `${feitas} de ${l.length} feitas`}</p>
+    ${dia !== hoje ? `<div class="botoes"><button data-acao="ir-hoje">Voltar para hoje</button></div>` : financas.aviso() + avisoBackup() + avisosHTML()}
     ${dia > hoje ? `<p class="fraco">Este dia ainda não chegou. Você poderá ticar quando for a data.</p>` : ""}
     <ul class="lista">${l.map(itemHTML).join("")}</ul>
     ${l.length ? "" : `<p class="fraco">Nada marcado para este dia.</p>`}
-    <div class="botoes"><button class="forte" data-acao="tarefa">+ Adicionar tarefa</button></div>
+    <div class="botoes"><button class="forte" data-acao="tarefa">Adicionar tarefa</button></div>
     ${dia === hoje && s.total ? `<h2>Esta semana</h2><p>${s.feitas} de ${s.total} feitas.${s.fraca ? ` O que mais ficou para trás: <strong>${h(s.fraca.area)}</strong> (${s.fraca.feitas} de ${s.fraca.total}).` : ""}</p>` : ""}`;
 }
 
@@ -201,38 +253,12 @@ function telaCursos() {
         <details><summary>Ver a fila (${f.depois.length})</summary><ol>${f.depois.map((c) => `<li>${h(c.nome)}${c.horas ? ` <span class="fraco">${num(c.horas)}h</span>` : ""}</li>`).join("")}</ol></details>` : ""}
     </div>`).join("");
   return `<h1>Cursos</h1>
-    <div class="botoes"><button class="forte" data-acao="curso">+ Novo curso</button></div>
+    <div class="botoes"><button class="forte" data-acao="curso">Novo curso</button></div>
     ${avisosHTML()}
     ${grupo("Próximos cursos", (x) => !x.pronto && !x.c.naRotina)}
     ${grupo("Cursos novos na rotina", (x) => !x.pronto && x.c.naRotina)}
     <h2>Em andamento no plano</h2>${plano}
     ${grupo("Concluídos", (x) => x.pronto)}`;
-}
-
-function telaFinancas() {
-  const r = A.resumoDoMes(estado, mes, hoje);
-  return `${topoMes()}
-    <div class="numeros">
-      <div class="cartao"><span class="fraco">Entrou</span><strong>${reais(r.entrou)}</strong></div>
-      <div class="cartao"><span class="fraco">Saiu</span><strong>${reais(r.saiu)}</strong></div>
-      <div class="cartao"><span class="fraco">Falta pagar</span><strong>${reais(r.aPagar)}</strong></div>
-      <div class="cartao"><span class="fraco">Deve sobrar</span><strong class="${r.sobra < 0 ? "alerta" : ""}">${reais(r.sobra)}</strong></div>
-    </div>
-    <div class="botoes">
-      <button class="forte" data-acao="lancamento" data-tipo="saida">+ Gasto</button>
-      <button data-acao="lancamento" data-tipo="entrada">+ Entrada</button>
-      <button data-acao="conta">+ Conta a pagar</button>
-    </div>
-    <h2>Contas a pagar</h2>
-    <ul class="lista">${[...r.abertas, ...r.pagas].map((v) => `<li class="item a-conta${v.paga ? " feito" : ""}">
-      <button class="tique" data-acao="pagar" data-id="${h(v.id)}" aria-pressed="${v.paga}"><span class="caixa" aria-hidden="true">${v.paga ? "✓" : ""}</span>
-        <span class="corpo"><span class="nome">${h(v.nome)}</span><span class="sub">${reais(v.valor)} · ${v.paga ? `paga em ${dataBR(v.pagaEm)}` : v.vence < hoje ? `<span class="alerta">venceu em ${dataBR(v.vence)}</span>` : `vence em ${dataBR(v.vence)}`}</span></span></button>
-      <div class="lado"><button data-acao="conta" data-id="${h(v.conta.id)}" aria-label="Editar ${h(v.nome)}">Editar</button></div></li>`).join("")}</ul>
-    ${r.abertas.length + r.pagas.length ? "" : `<p class="fraco">Nenhuma conta neste mês. As contas que você cadastrar aparecem também na lista do dia.</p>`}
-    <h2>Entradas e gastos</h2>
-    <ul class="lista">${r.lancamentos.map((l) => `<li class="item"><button class="tique" data-acao="lancamento" data-id="${h(l.id)}">
-      <span class="corpo"><span class="nome">${h(l.nome)}</span><span class="sub">${l.tipo === "entrada" ? "Entrada" : "Gasto"} · ${reais(l.valor)} · ${dataBR(l.data)}</span></span></button></li>`).join("")}</ul>
-    ${r.lancamentos.length ? "" : `<p class="fraco">Nenhum lançamento neste mês.</p>`}`;
 }
 
 function telaAjustes() {
@@ -242,10 +268,10 @@ function telaAjustes() {
     <p>${f ? `Começa em ${dataBR(f)}.` : "Fora do plano."}</p>
     <div class="botoes"><button data-acao="faculdade">Mudar</button></div>
     <h2>Backup</h2>
-    <p>Suas marcações ficam só neste aparelho. Faça um backup por semana.</p>
+    <p>Suas marcações e finanças ficam só neste aparelho. Faça um backup por semana.</p>
     <p class="fraco">Último backup: ${estado.ultimoBackup ? dataBR(estado.ultimoBackup) : "nenhum"}</p>
     <div class="botoes"><button class="forte" data-acao="backup">Fazer backup</button><button data-acao="importar">Importar arquivo</button></div>
-    <p class="fraco">Versão 0.2</p>`;
+    <p class="fraco">Versão 1.0</p>`;
 }
 
 // ---------- Janelas ----------
@@ -420,45 +446,6 @@ function janelaProximo(id) {
   }));
 }
 
-function janelaConta(id) {
-  const c = estado.contas.find((x) => x.id === id);
-  abrirJanela(c ? "Editar conta" : "Nova conta a pagar", `
-    <label>Nome<input name="nome" required maxlength="80" value="${h(c?.nome)}" placeholder="Ex.: conta de luz"></label>
-    <label>Valor<input name="valor" inputmode="decimal" required value="${c ? (c.valor / 100).toFixed(2).replace(".", ",") : ""}" placeholder="Ex.: 150,00"></label>
-    ${c ? `<p class="fraco">${c.repete === "mes" ? "Todo mês" : "Uma vez"}, vencimento a partir de ${dataBR(c.inicio)}. O novo valor vale para o que ainda não foi pago.</p>` : `
-    <div class="dupla"><label>Vence em<input type="date" name="inicio" required value="${hoje}"></label>
-    <label>Repete?<select name="repete">${opcoes([["mes", "Todo mês"], ["nao", "Só uma vez"]], "mes")}</select></label></div>`}`,
-  (d) => {
-    const valor = A.lerValor(d.valor);
-    if (!d.nome.trim() || !valor) return "Confira o nome e o valor. Exemplo de valor: 150,00.";
-    if (c) Object.assign(c, { nome: d.nome.trim(), valor });
-    else estado.contas.push({ id: novoId(), ...d, nome: d.nome.trim(), valor });
-    mudou();
-  }, { excluir: c && (() => {
-    const pagas = Object.keys(estado.marcacoes).filter((k) => k.startsWith(`f-${c.id}-`)).map((k) => k.slice(-7)).sort();
-    // Se já houve pagamento, mantém o histórico e para de cobrar depois do último mês pago.
-    if (pagas.length) c.fim = A.ultimoDiaDoMes(`${pagas.at(-1)}-01`);
-    else estado.contas = estado.contas.filter((x) => x !== c);
-    mudou();
-  }) });
-}
-
-function janelaLancamento(id, tipo) {
-  const l = estado.lancamentos.find((x) => x.id === id);
-  tipo = l?.tipo ?? tipo;
-  abrirJanela(tipo === "entrada" ? "Entrada" : "Gasto", `
-    <label>Valor<input name="valor" inputmode="decimal" required value="${l ? (l.valor / 100).toFixed(2).replace(".", ",") : ""}" placeholder="Ex.: 50,00"></label>
-    <label>Descrição<input name="nome" required maxlength="80" value="${h(l?.nome)}" placeholder="${tipo === "entrada" ? "Ex.: salário" : "Ex.: mercado"}"></label>
-    <label>Data<input type="date" name="data" required value="${l?.data ?? hoje}"></label>`,
-  (d) => {
-    const valor = A.lerValor(d.valor);
-    if (!d.nome.trim() || !valor) return "Confira a descrição e o valor. Exemplo de valor: 50,00.";
-    const novo = { tipo, nome: d.nome.trim(), valor, data: d.data };
-    if (l) Object.assign(l, novo); else estado.lancamentos.push({ id: novoId(), ...novo });
-    mudou();
-  }, { excluir: l && (() => { estado.lancamentos = estado.lancamentos.filter((x) => x !== l); mudou(); }) });
-}
-
 function janelaFaculdade() {
   const f = estado.plano.ajustes.faculdadeInicio;
   abrirJanela("Faculdade", `<label>Começa em<input type="date" name="data" value="${f ?? ""}"></label>
@@ -470,7 +457,7 @@ function janelaFaculdade() {
 async function backup() {
   const { ultimoBackup, backupAdiado, primeiroUso, ...dados } = estado;
   const nome = `rotina-backup-${hoje}.json`;
-  const arquivo = new File([JSON.stringify({ versao: 2, ...dados })], nome, { type: "application/json" });
+  const arquivo = new File([JSON.stringify({ versao: 3, ...dados })], nome, { type: "application/json" });
   try {
     if (navigator.canShare?.({ files: [arquivo] }) && matchMedia("(pointer: coarse)").matches) await navigator.share({ files: [arquivo] });
     else {
@@ -489,21 +476,27 @@ seletor.addEventListener("change", async () => {
   const f = seletor.files[0];
   if (!f) return;
   await carregou.catch(() => {}); // a leitura inicial não pode passar por cima da importação
-  const lido = A.lerArquivo(await f.text());
+  const texto = await f.text().catch(() => null);
   seletor.value = "";
+  if (texto === null) { recado("Não consegui abrir o arquivo. Se ele está no iCloud, baixe em Arquivos e tente de novo."); return; }
+  const lido = A.lerArquivo(texto);
   if (!lido) { recado("Este arquivo não é um plano nem um backup válido. Nada mudou."); return; }
-  const vazio = { marcacoes: {}, tarefas: [], meusCursos: [], avisosVistos: [], contas: [], lancamentos: [] };
+  const vazio = { marcacoes: {}, tarefas: [], meusCursos: [], avisosVistos: [], financas: null };
   const aplicar = () => {
-    estado = lido.tipo === "plano" ? { ...vazio, ...estado, plano: lido.plano } : lido.estado;
+    if (lido.tipo === "backup") estado = lido.estado;
+    else {
+      const { contas, lancamentos, ...atual } = estado ?? {}; // campos da versão antiga
+      estado = { ...vazio, ...atual, plano: lido.plano, ...(lido.financas && { financas: lido.financas }) };
+    }
     estado.primeiroUso ??= hoje;
     navigator.storage?.persist?.();
     mudou();
     recado("Arquivo importado.");
   };
   if (!estado) { aplicar(); return; }
-  confirmar("Importar arquivo", lido.tipo === "plano"
-    ? "O plano de estudos será trocado pelo do arquivo. Suas marcações, tarefas e finanças continuam."
-    : `Tudo o que está no app será trocado pelo backup: ${Object.keys(lido.estado.marcacoes).length} marcações, ${lido.estado.tarefas.length} tarefas, ${lido.estado.meusCursos.length} cursos novos e ${lido.estado.contas.length} contas.`, "Substituir", aplicar);
+  confirmar("Importar arquivo", lido.tipo === "plano" ? "O plano de estudos será trocado pelo do arquivo. Suas marcações, tarefas e finanças continuam."
+    : lido.tipo === "dados" ? `O plano de estudos${estado.financas ? " e todas as finanças serão trocados pelos do arquivo, inclusive os pagamentos que você marcou no app" : " será trocado e as finanças entram no app"}. Suas marcações e tarefas da rotina continuam.`
+    : `Tudo o que está no app será trocado pelo backup: ${Object.keys(lido.estado.marcacoes).length} marcações, ${lido.estado.tarefas.length} tarefas, ${lido.estado.meusCursos.length} cursos novos e ${lido.estado.financas ? "as finanças" : "nenhuma finança"}.`, "Substituir", aplicar);
 });
 
 // ---------- Toques ----------
@@ -511,24 +504,54 @@ function ticar(id) {
   const m = estado.marcacoes;
   if (m[id]) { delete m[id]; mudou(); return; }
   const i = agenda.itens.find((x) => x.id === id);
-  if (!i || (i.data > hoje && i.tipo !== "conta")) return;
+  if (!i || i.data > hoje) return;
   m[id] = { status: "Feito", area: i.area, atividade: i.atividade ?? i.titulo, horas: i.horas,
-    data: i.data > hoje ? hoje : i.data, marcadoEm: new Date().toISOString(), ...(i.tipo === "conta" && { valor: i.valor }) };
+    data: i.data, marcadoEm: new Date().toISOString() };
+  recemFeito = id;
   mudou();
 }
 
+// Ordem das telas, para saber para que lado deslizar.
+const ORDEM = ["inicio", "hoje", "quadro", "cursos", "financas", "outra", "previsao", "gastos", "ajustes"];
+const DE_FINANCAS = ["financas", "outra", "previsao", "gastos"];
+function irPara(nova) {
+  if (nova === aba && nova !== "hoje") { scrollTo({ top: 0, behavior: "smooth" }); return; }
+  trocar(ORDEM.indexOf(nova) >= ORDEM.indexOf(aba) ? "frente" : "volta", () => {
+    if (DE_FINANCAS.includes(nova)) {
+      if (!DE_FINANCAS.includes(aba)) mes = mesDasFinancas();
+      area = "financas";
+    } else if (["hoje", "quadro", "cursos"].includes(nova)) area = "rotina";
+    if (nova === "hoje") dia = hoje;
+    if (nova === "quadro") mes = hoje.slice(0, 7);
+    aba = nova;
+    desenhar();
+    scrollTo(0, 0);
+    if (nova === "quadro") mostrarHojeNoQuadro();
+  });
+}
+// Abre no primeiro mês que ainda tem conta para pagar.
+function mesDasFinancas() {
+  const abertas = estado?.financas?.contas.filter((c) => c.status === "A pagar").map((c) => c.mes).sort() ?? [];
+  return abertas[0] ?? hoje.slice(0, 7);
+}
+
+const financas = criarFinancas({
+  get estado() { return estado; }, get hoje() { return hoje; }, get mes() { return mes; },
+  h, dataBR, opcoes, abrirJanela, recado, mudou, desenhar, topoMes, MESES, CAIXA,
+  somarDias: A.somarDias, ultimoDiaDoMes: A.ultimoDiaDoMes, marcou: (id) => { recemFeito = id; }, confirmar,
+});
+for (const tipo of ["pointermove", "pointerdown"]) tela.addEventListener(tipo, financas.lerGrafico);
+
 const acoes = {
-  aba: (d) => { aba = d.aba; if (aba === "hoje") area = "rotina"; if (aba === "financas") area = "financas"; if (aba === "hoje") dia = hoje; if (aba === "quadro" || aba === "financas") mes = hoje.slice(0, 7); desenhar(); scrollTo(0, 0); if (aba === "quadro") mostrarHojeNoQuadro(); },
-  dia: (d) => { dia = A.somarDias(dia, Number(d.n)); desenhar(); },
-  "ir-hoje": () => { dia = hoje; desenhar(); },
-  "abrir-dia": (d) => { dia = d.dia; aba = "hoje"; desenhar(); scrollTo(0, 0); },
-  mes: (d) => { mes = mudarMes(mes, Number(d.n)); desenhar(); },
+  entrar,
+  aba: (d) => irPara(d.aba),
+  dia: (d) => trocar(Number(d.n) > 0 ? "frente" : "volta", () => { dia = A.somarDias(dia, Number(d.n)); desenhar(); }),
+  "ir-hoje": () => trocar(dia > hoje ? "volta" : "frente", () => { dia = hoje; desenhar(); }),
+  "abrir-dia": (d) => trocar("volta", () => { dia = d.dia; aba = "hoje"; desenhar(); scrollTo(0, 0); }),
+  mes: (d) => trocar(Number(d.n) > 0 ? "frente" : "volta", () => { mes = mudarMes(mes, Number(d.n)); desenhar(); }),
   ticar: (d) => ticar(d.id),
-  pagar: (d) => pagar(d.id),
   tarefa: (d) => janelaTarefa(d.id),
   curso: (d) => janelaCurso(d.id, { ativar: !!d.ativar }),
-  conta: (d) => janelaConta(d.id),
-  lancamento: (d) => janelaLancamento(d.id, d.tipo),
   "escolher-proximo": (d) => janelaProximo(d.id),
   "aviso-ok": (d) => { estado.avisosVistos.push(d.id); mudou(); },
   faculdade: janelaFaculdade,
@@ -537,17 +560,9 @@ const acoes = {
   "sem-instalar": () => { semInstalar = true; desenhar(); },
   "adiar-backup": () => { estado.backupAdiado = hoje; mudou(); },
   fechar: () => janela.close(),
-  excluir: () => { const f = janela.excluir; confirmar("Excluir?", "Isso não pode ser desfeito.", "Excluir", () => { f(); }); },
+  excluir: () => { const f = janela.excluir, campos = Object.fromEntries(new FormData(janela.querySelector("form"))); confirmar("Excluir?", "Isso não pode ser desfeito.", "Excluir", () => { f(campos); }); },
+  ...financas.acoes,
 };
-
-// Na tela Finanças dá para ver meses distantes, que não estão na agenda.
-function pagar(id) {
-  if (estado.marcacoes[id]) { delete estado.marcacoes[id]; mudou(); return; }
-  const v = A.vencimentos(estado.contas, estado.marcacoes, A.ultimoDiaDoMes(`${mes}-01`)).find((x) => x.id === id);
-  if (!v) return;
-  estado.marcacoes[id] = { status: "Feito", area: "Conta", atividade: v.nome, horas: null, data: hoje, valor: v.valor, marcadoEm: new Date().toISOString() };
-  mudou();
-}
 
 function mostrarHojeNoQuadro() {
   const alvo = tela.querySelector(".dia.hoje");
@@ -568,13 +583,16 @@ document.addEventListener("visibilitychange", () => {
   if (document.hidden || calcularHoje() === hoje) return;
   if (dia === hoje) dia = calcularHoje();
   hoje = calcularHoje();
-  if (estado) { agenda = A.montarAgenda(estado, hoje); desenhar(); }
+  if (estado) mudou();
 });
 
 try {
   estado = await carregou;
-  if (estado) agenda = A.montarAgenda(estado, hoje);
-  desenhar();
+  if (estado) {
+    const { contas, lancamentos, ...atual } = estado; // campos da versão antiga
+    estado = { financas: null, ...atual };
+    mudou();
+  } else desenhar();
 } catch {
   tela.innerHTML = `<h1>Minha rotina</h1><p class="alerta">Não consegui abrir os dados deste aparelho. Feche e abra o app de novo.</p>`;
 }

@@ -1,6 +1,7 @@
 // Junta tudo o que aparece no app: plano de estudos (motor), cursos novos e tarefas.
 // Só contas, sem tela e sem banco. Datas são sempre texto AAAA-MM-DD.
 import { gerarPlano, situacaoCursos } from "./motor.js";
+import { validarFinancas, prepararFinancas } from "./financas.js";
 
 export const DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 const OCULTAS = ["Acordar 4h30", "Cama às 22h", "Descanso"]; // o André não quer ver estas
@@ -115,53 +116,11 @@ function itensDeTarefas(tarefas, marcacoes, hoje, ate) {
   return saida;
 }
 
-// ---------- Finanças ----------
-// Valores sempre em centavos, para a soma não errar.
-// conta: { id, nome, valor, inicio (1º vencimento), fim, repete: "nao"|"mes" }
-// lancamento: { id, tipo: "entrada"|"saida", nome, valor, data }
-export function vencimentos(contas, marcacoes, ate) {
-  const saida = [];
-  for (const c of contas) {
-    const [a, m, dia] = c.inicio.split("-").map(Number);
-    for (let n = 0; n < (c.repete === "mes" ? 600 : 1); n++) {
-      const mes = new Date(Date.UTC(a, m - 1 + n, 1)).toISOString().slice(0, 10);
-      const vence = mes.slice(0, 8) + String(Math.min(dia, Number(ultimoDiaDoMes(mes).slice(8)))).padStart(2, "0");
-      if (n > 0 && (vence > ate || (c.fim && vence > c.fim))) break;
-      const id = `f-${c.id}-${mes.slice(0, 7)}`;
-      const marca = marcacoes[id];
-      const paga = marca?.status === "Feito";
-      saida.push({ id, conta: c, nome: c.nome, vence, valor: paga ? marca.valor : c.valor, paga, pagaEm: paga ? marca.data : null });
-    }
-  }
-  return saida.sort((x, y) => x.vence.localeCompare(y.vence));
-}
-
-export function resumoDoMes({ contas, lancamentos, marcacoes }, mes, hoje) {
-  const v = vencimentos(contas, marcacoes, ultimoDiaDoMes(`${mes}-01`));
-  const soma = (l) => l.reduce((s, x) => s + x.valor, 0);
-  const doMes = lancamentos.filter((l) => l.data.startsWith(mes));
-  const pagas = v.filter((x) => x.paga && x.pagaEm.startsWith(mes));
-  // Conta atrasada de outro mês pesa no mês de hoje, que é quando será paga.
-  const abertas = v.filter((x) => !x.paga && (x.vence.startsWith(mes) || (mes === hoje.slice(0, 7) && x.vence < hoje)));
-  const entrou = soma(doMes.filter((l) => l.tipo === "entrada"));
-  const saiu = soma(doMes.filter((l) => l.tipo === "saida")) + soma(pagas);
-  return { entrou, saiu, aPagar: soma(abertas), sobra: entrou - saiu - soma(abertas), abertas, pagas,
-    lancamentos: doMes.sort((a, b) => b.data.localeCompare(a.data)) };
-}
-
-// "1.234,56" -> 123456. Devolve null se não for um valor maior que zero.
-export function lerValor(texto) {
-  let t = String(texto).replace(/[R$\s]/g, "");
-  if (t.includes(",") || /^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replaceAll(".", "").replace(",", ".");
-  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
-  return Math.round(Number(t) * 100) || null;
-}
-
 // ---------- Tudo junto ----------
 const semDetalhe = (texto) => texto.replace(/^[^:]+: /, "").replace(/ \(até .*$/, "");
 const detalheHoras = (texto) => texto.match(/\(até (.+? de .+?)\)/)?.[1] ?? "";
 
-export function montarAgenda({ plano, marcacoes, tarefas, meusCursos, contas = [] }, hoje) {
+export function montarAgenda({ plano, marcacoes, tarefas, meusCursos }, hoje) {
   // Ao motor vão só as marcas dele. Dia que passou sem marcar vira "Não feito".
   const paraMotor = {};
   for (const [id, m] of Object.entries(marcacoes)) if (/^\d{8}-\d+$/.test(id) && m.status) paraMotor[id] = m;
@@ -221,12 +180,6 @@ export function montarAgenda({ plano, marcacoes, tarefas, meusCursos, contas = [
   const ate = [plano.ajustes.fim, somarDias(hoje, 60)].sort().at(-1);
   itens.push(...itensDeTarefas(tarefas, marcacoes, hoje, ate));
 
-  for (const v of vencimentos(contas, marcacoes, ate)) {
-    // Conta sem pagar acompanha o dia de hoje até ser paga.
-    itens.push({ id: v.id, data: v.paga ? v.pagaEm : v.vence < hoje ? hoje : v.vence, tipo: "conta", area: "Conta",
-      titulo: v.nome, detalhe: "", valor: v.valor, horario: "", horas: null, feito: v.paga,
-      desde: !v.paga && v.vence < hoje ? v.vence : null });
-  }
 
   const porDia = Map.groupBy(itens, (i) => i.data);
   for (const l of porDia.values()) l.sort((a, b) => minutos(a.horario) - minutos(b.horario));
@@ -298,15 +251,20 @@ export function validarPlano(p) {
   } catch { return false; }
 }
 
+// Aceita: plano.json, meus-dados.json (plano e finanças) e backup.
 export function lerArquivo(texto) {
   let d;
   try { d = JSON.parse(texto); } catch { return null; }
   if (d?.cursos) return validarPlano(d) ? { tipo: "plano", plano: d } : null;
   if (!d?.plano || !validarPlano(d.plano)) return null;
-  const { plano, marcacoes, tarefas = [], meusCursos = [], avisosVistos = [], contas = [], lancamentos = [] } = d;
-  if (!marcacoes || typeof marcacoes !== "object" || Array.isArray(marcacoes)) return null;
-  if (![tarefas, meusCursos, avisosVistos, contas, lancamentos].every(Array.isArray)) return null;
-  const estado = { plano, marcacoes, tarefas, meusCursos, avisosVistos, contas, lancamentos };
-  try { montarAgenda(estado, plano.ajustes.inicio); resumoDoMes(estado, "2027-01", "2027-01-01"); } catch { return null; }
+  const financas = d.financas ?? null;
+  if (financas && !validarFinancas(financas)) return null;
+  if (financas) prepararFinancas(financas);
+  if (!d.marcacoes) return financas ? { tipo: "dados", plano: d.plano, financas } : null;
+  const { plano, marcacoes, tarefas = [], meusCursos = [], avisosVistos = [] } = d;
+  if (typeof marcacoes !== "object" || Array.isArray(marcacoes)) return null;
+  if (![tarefas, meusCursos, avisosVistos].every(Array.isArray)) return null;
+  const estado = { plano, marcacoes, tarefas, meusCursos, avisosVistos, financas };
+  try { montarAgenda(estado, plano.ajustes.inicio); } catch { return null; }
   return { tipo: "backup", estado };
 }
