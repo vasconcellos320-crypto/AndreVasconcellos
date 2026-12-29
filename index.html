@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'">
+<meta name="color-scheme" content="light dark">
+<title>Minha rotina</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icones/icone-192.png">
+<link rel="apple-touch-icon" href="./icones/icone-180.png">
+<meta name="apple-mobile-web-app-title" content="Rotina">
+<link rel="stylesheet" href="./estilo.css">
+</head>
+<body>
+<main id="tela"></main>
+<nav id="abas" aria-label="Telas" hidden>
+  <button data-acao="aba" data-aba="inicio">Início</button>
+  <button data-acao="aba" data-aba="hoje" data-area="rotina">Hoje</button>
+  <button data-acao="aba" data-aba="quadro" data-area="rotina">Quadro</button>
+  <button data-acao="aba" data-aba="cursos" data-area="rotina">Cursos</button>
+  <button data-acao="aba" data-aba="financas" data-area="financas">Finanças</button>
+  <button data-acao="aba" data-aba="ajustes">Ajustes</button>
+</nav>
+<dialog id="janela"></dialog>
+<button id="atualizar" hidden>Nova versão, toque para atualizar</button>
+<div id="recado" role="status"></div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
