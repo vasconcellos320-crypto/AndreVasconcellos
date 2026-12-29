@@ -193,3 +193,7 @@ export function saudeFinanceira(f, hoje) {
   const g = gastosDoMes(f, mes);
   return { contas: pagas + vencidas ? pagas / (pagas + vencidas) : null, gastos: g.entrou && g.total ? Math.min(1, g.entrou / g.total) : null };
 }
+
+// Entradas novas do arquivo que ainda não estão no app. Mesmo nome no mesmo mês é a mesma entrada, mesmo que ele a tenha lançado à mão.
+export const entradasQueFaltam = (f, arquivo) => arquivo.entradas.filter((n) => n.nova && !f.entradas.some((e) => e.id === n.id
+  || (e.data.slice(0, 7) === n.data.slice(0, 7) && e.descricao.trim().toLowerCase() === n.descricao.toLowerCase())));

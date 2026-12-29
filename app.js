@@ -3,7 +3,7 @@ import { hojeLocal } from "./motor.js";
 import * as A from "./agenda.js";
 import * as banco from "./banco.js";
 import { criarFinancas } from "./telas-financas.js";
-import { virarMes, saudeFinanceira } from "./financas.js";
+import { virarMes, saudeFinanceira, entradasQueFaltam } from "./financas.js";
 import { montarGladiador } from "./gladiador.js";
 import { FRASES } from "./frases.js";
 import { emReais } from "./motor-financas.js";
@@ -575,18 +575,13 @@ seletor.addEventListener("change", async () => {
   };
   if (!estado) { aplicar(); return; }
   if (lido.tipo === "dados") {
-    // O mesmo arquivo serve para atualizar: entra só o que falta. Trocar tudo é escolha à parte.
-    const juntas = A.juntarTarefas(estado.tarefas, lido.tarefas), n = juntas.length - estado.tarefas.length;
-    const antes = juntas.some((x, i) => i < estado.tarefas.length && x !== estado.tarefas[i]), semFinancas = !estado.financas && lido.financas;
-    const novas = juntas.slice(estado.tarefas.length), treinos = novas.filter((x) => x.grupo === "Treino").length, outras = n - treinos;
-    const novo = [treinos && (treinos === 1 ? "1 item de treino" : `${treinos} itens de treino`), outras && (outras === 1 ? "1 tarefa" : `${outras} tarefas`), antes && "datas das tarefas", semFinancas && "suas finanças"].filter(Boolean).join(", ");
+    const { novo, juntar } = oQueFalta(lido);
     abrirJanela("Atualizar o app", `<p>${novo ? `Entra no app: <strong>${novo}</strong>. O que você já marcou, mudou ou pagou continua igual.` : "O app já tem tudo o que está neste arquivo."}</p>
       <details><summary>Quero trocar tudo pelo arquivo</summary><p class="alerta">Estudos e finanças voltam a ser os do arquivo. Pagamentos, Pix, gastos e entradas que você lançou no app se perdem.</p>
       <div class="botoes"><button value="trocar">Trocar tudo</button></div></details>`, (_, form, valor) => {
       if (valor === "trocar") { aplicar(); return; }
       if (!novo) return;
-      estado.tarefas = juntas;
-      if (semFinancas) estado.financas = lido.financas;
+      juntar();
       mudou();
       recado("App atualizado.");
     }, { salvar: novo ? "Atualizar" : "Entendi" });
@@ -595,6 +590,37 @@ seletor.addEventListener("change", async () => {
   confirmar("Importar arquivo", lido.tipo === "plano" ? "O plano de estudos será trocado pelo do arquivo. Suas marcações, tarefas e finanças continuam."
     : `Tudo o que está no app será trocado pelo backup: ${Object.keys(lido.estado.marcacoes).length} marcações, ${lido.estado.tarefas.length} tarefas, ${lido.estado.meusCursos.length} cursos novos e ${lido.estado.financas ? "as finanças" : "nenhuma finança"}.`, "Substituir", aplicar);
 });
+
+// O mesmo arquivo serve para atualizar: entra só o que falta. "novo" descreve; "juntar" aplica.
+function oQueFalta(lido) {
+  const juntas = A.juntarTarefas(estado.tarefas, lido.tarefas), n = juntas.length - estado.tarefas.length;
+  const antes = juntas.some((x, i) => i < estado.tarefas.length && x !== estado.tarefas[i]), semFinancas = !estado.financas && lido.financas;
+  const entradas = estado.financas && lido.financas ? entradasQueFaltam(estado.financas, lido.financas) : [];
+  const treinos = juntas.slice(estado.tarefas.length).filter((x) => x.grupo === "Treino").length, outras = n - treinos;
+  const novo = [treinos && (treinos === 1 ? "1 item de treino" : `${treinos} itens de treino`), outras && (outras === 1 ? "1 tarefa" : `${outras} tarefas`), antes && "datas das tarefas", semFinancas && "suas finanças",
+    entradas.length && (entradas.length === 1 ? "1 entrada de dinheiro" : `${entradas.length} entradas de dinheiro`)].filter(Boolean).join(", ");
+  return { novo, juntar() {
+    estado.tarefas = juntas;
+    if (semFinancas) estado.financas = lido.financas;
+    estado.financas?.entradas.push(...entradas);
+  } };
+}
+// No computador, o app busca o meus-dados.json sozinho (servidor.mjs). O que já veio uma vez não volta, para respeitar o que ele excluiu.
+async function buscarNoComputador() {
+  const resposta = await fetch("./meus-dados.json").catch(() => null);
+  const lido = resposta?.ok ? A.lerArquivo(await resposta.text()) : null;
+  if (lido?.tipo !== "dados" || !estado) return;
+  const ids = [...lido.tarefas, ...(lido.financas?.entradas.filter((e) => e.nova) ?? [])].map((x) => x.id);
+  const jaVieram = new Set(estado.jaVieram);
+  if (ids.every((id) => jaVieram.has(id))) return;
+  lido.tarefas = lido.tarefas.filter((x) => !jaVieram.has(x.id));
+  if (lido.financas) lido.financas.entradas = lido.financas.entradas.filter((e) => !jaVieram.has(e.id));
+  const { novo, juntar } = oQueFalta(lido);
+  juntar();
+  estado.jaVieram = [...new Set([...jaVieram, ...ids])];
+  mudou();
+  if (novo) recado(`Entrou no app: ${novo}.`);
+}
 
 // ---------- Toques ----------
 function ticar(id) {
@@ -688,6 +714,7 @@ try {
     const { contas, lancamentos, ...atual } = estado; // campos da versão antiga
     estado = { financas: null, ...atual };
     mudou();
+    if (local && new URLSearchParams(location.search).get("auto") !== "0") buscarNoComputador();
   } else desenhar();
 } catch {
   tela.innerHTML = `<h1>Minha rotina</h1><p class="alerta">Não consegui abrir os dados deste aparelho. Feche e abra o app de novo.</p>`;
