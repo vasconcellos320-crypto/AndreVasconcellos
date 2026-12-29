@@ -256,8 +256,11 @@ export function validarPlano(p) {
 const REPETE = ["nao", "dia", "uteis", "dias", "semana", "mes"];
 const tarefaValida = (t) => /^[\w-]+$/.test(t?.id) && typeof t.nome === "string" && /^\d{4}-\d{2}-\d{2}$/.test(t.inicio) && REPETE.includes(t.repete)
   && (t.repete !== "dias" || (Array.isArray(t.dias) && t.dias.length > 0 && t.dias.every((d) => DIAS.includes(d))));
-// Junta as tarefas do arquivo com as do app. A que já existe fica como está, para não perder o que ele mudou.
-export const juntarTarefas = (atuais, novas = []) => [...atuais, ...novas.filter((n) => !atuais.some((t) => t.id === n.id))];
+// Junta as tarefas do arquivo com as do app. A que já existe fica como ele deixou; só o começo
+// pode ser adiantado, e só nas que não dependem da data de início para saber em que dia caem.
+export const juntarTarefas = (atuais, novas = []) => [
+  ...atuais.map((t) => { const n = novas.find((x) => x.id === t.id); return n && n.inicio < t.inicio && ["dia", "uteis", "dias"].includes(t.repete) ? { ...t, inicio: n.inicio } : t; }),
+  ...novas.filter((n) => !atuais.some((t) => t.id === n.id))];
 export function lerArquivo(texto) {
   let d;
   try { d = JSON.parse(texto); } catch { return null; }

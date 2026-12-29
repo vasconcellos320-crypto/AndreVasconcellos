@@ -574,7 +574,8 @@ seletor.addEventListener("change", async () => {
   if (!estado && lido.tipo === "tarefas") { recado("Envie primeiro o arquivo meus-dados.json. Depois, este."); return; }
   if (!estado) { aplicar(); return; }
   if (lido.tipo === "tarefas") {
-    const n = A.juntarTarefas(estado.tarefas, lido.tarefas).length - estado.tarefas.length;
+    const juntas = A.juntarTarefas(estado.tarefas, lido.tarefas), n = juntas.length - estado.tarefas.length;
+    if (!n && juntas.some((x, i) => x !== estado.tarefas[i])) { aplicar(); recado("Pronto: as tarefas agora começam antes."); return; }
     if (!n) { recado("Estas tarefas já estão no app."); return; }
     confirmar("Adicionar tarefas", `${n === 1 ? "1 tarefa entra" : `${n} tarefas entram`} no app. Finanças, estudos e o que você já marcou continuam iguais.`, "Adicionar", aplicar);
     return;
