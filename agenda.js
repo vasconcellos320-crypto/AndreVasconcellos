@@ -80,7 +80,7 @@ export function cargaPorDia(itens, inicio, semanas) {
 }
 
 // ---------- Tarefas ----------
-// tarefa: { id, nome, inicio, fim, repete: "nao"|"dia"|"uteis"|"dias"|"semana"|"mes", dias, horario, momento }
+// tarefa: { id, nome, inicio, fim, repete: "nao"|"dia"|"uteis"|"dias"|"semana"|"mes", dias, horario, momento, secao }
 export function tarefaCaiEm(t, data) {
   if (data < t.inicio || (t.fim && data > t.fim)) return false;
   const d = diaSemana(data);
@@ -98,7 +98,7 @@ export function tarefaCaiEm(t, data) {
 function itensDeTarefas(tarefas, marcacoes, hoje, ate) {
   const saida = [];
   const novo = (t, id, data, extra) => ({
-    id, data, tipo: "tarefa", tarefaId: t.id, area: t.grupo ?? "Casa", titulo: t.nome, detalhe: t.momento ?? "",
+    id, data, tipo: "tarefa", tarefaId: t.id, area: t.grupo ?? "Casa", titulo: t.nome, detalhe: t.momento ?? "", secao: t.secao ?? "",
     horario: t.horario ?? "", horas: null, feito: marcacoes[id]?.status === "Feito", ...extra,
   });
   for (const t of tarefas) {
@@ -179,12 +179,16 @@ export function montarAgenda({ plano, marcacoes, tarefas, meusCursos }, hoje) {
   }
   for (const s of sessoes) if (!usadas.has(s)) itens.push(itemSessao(s, s.c.horario ?? ""));
   const ate = [plano.ajustes.fim, somarDias(hoje, 60)].sort().at(-1);
-  itens.push(...itensDeTarefas(tarefas, marcacoes, hoje, ate));
+  const minhas = itensDeTarefas(tarefas, marcacoes, hoje, ate);
+  // Dia com treino detalhado: a "Academia" e a fisioterapia do plano sairiam em dobro. Fica só o horário dela, no título.
+  const detalhados = new Map(minhas.filter((i) => i.secao).toReversed().map((i) => [i.data, i]));
+  const emDobro = (i) => i.tipo === "habito" && detalhados.has(i.data);
+  for (const i of itens) if (emDobro(i) && i.area === "Academia") detalhados.get(i.data).quando = [i.horario, i.detalhe].filter(Boolean).join(", ");
+  const todos = [...itens.filter((i) => !emDobro(i)), ...minhas];
 
-
-  const porDia = Map.groupBy(itens, (i) => i.data);
+  const porDia = Map.groupBy(todos, (i) => i.data);
   for (const l of porDia.values()) l.sort((a, b) => minutos(a.horario) - minutos(b.horario));
-  return { itens, porDia, itensMotor };
+  return { itens: todos, porDia, itensMotor };
 }
 
 // "18h30 às 20h30" -> 1110. "Almoço" entra ao meio-dia. Sem horário vai para o fim.
