@@ -65,7 +65,7 @@ function desenhar() {
   const capa = aba === "entrada" || (estado && aba === "inicio");
   document.body.classList.toggle("capa", capa);
   abas.hidden = !estado || capa;
-  tela.className = capa ? aba : estado && aba === "quadro" ? "largo" : "";
+  tela.className = capa ? aba : estado && (aba === "quadro" || DE_FINANCAS.includes(aba)) ? "largo" : "";
   if (aba === "entrada") { tela.innerHTML = telaEntrada(); return; }
   if (!estado) { tela.innerHTML = instalado || semInstalar ? telaImportar() : telaInstalar(); return; }
   for (const b of abas.children) {
@@ -125,7 +125,7 @@ const telaEntrada = () => `
 
 const porta = (destino, imagem, nome) => `<button class="porta" data-acao="aba" data-aba="${destino}">
   <img src="./imagens/${imagem}.webp" alt=""><span>${nome}</span></button>`;
-const telaInicio = () => porta("hoje", "rotina", "Rotina") + porta("financas", "financas", "Finanças")
+const telaInicio = () => porta("hoje", "rotina", "Rotina") + porta("resumo", "financas", "Finanças")
   + `<button class="enviar" data-acao="importar">Enviar arquivo</button><div class="rodape"><button class="leve" data-acao="aba" data-aba="ajustes">Ajustes e backup</button><button class="leve" data-acao="aba" data-aba="entrada">Sair</button></div>`;
 
 // O app da Tela de Início não enxerga o que foi salvo no Safari: primeiro instala, depois importa.
@@ -512,8 +512,8 @@ function ticar(id) {
 }
 
 // Ordem das telas, para saber para que lado deslizar.
-const ORDEM = ["entrada", "inicio", "hoje", "quadro", "cursos", "financas", "outra", "gastos", "ajustes"];
-const DE_FINANCAS = ["financas", "outra", "gastos"];
+const ORDEM = ["entrada", "inicio", "hoje", "quadro", "cursos", "resumo", "financas", "outra", "gastos", "ajustes"];
+const DE_FINANCAS = ["resumo", "financas", "outra", "gastos"];
 function irPara(nova) {
   if (nova === aba && nova !== "hoje") { scrollTo({ top: 0, behavior: "smooth" }); return; }
   trocar(ORDEM.indexOf(nova) >= ORDEM.indexOf(aba) ? "frente" : "volta", () => {
