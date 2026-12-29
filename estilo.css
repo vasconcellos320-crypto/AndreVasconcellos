@@ -220,3 +220,4 @@ main.inicio { gap: 18px; max-width: 520px; padding-block: calc(20px + env(safe-a
 @keyframes sobe-recado { from { translate: 0 16px; opacity: 0; } }
 @keyframes vai { to { translate: calc(-1 * var(--lado, 0px)) 0; opacity: 0; } }
 @keyframes vem { from { translate: var(--lado, 0px) 0; opacity: 0; } }
+.rodape { display: flex; justify-content: space-between; }

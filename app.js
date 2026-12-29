@@ -126,7 +126,7 @@ const telaEntrada = () => `
 const porta = (destino, imagem, nome) => `<button class="porta" data-acao="aba" data-aba="${destino}">
   <img src="./imagens/${imagem}.webp" alt=""><span>${nome}</span></button>`;
 const telaInicio = () => porta("hoje", "rotina", "Rotina") + porta("financas", "financas", "Finanças")
-  + `<button class="leve" data-acao="aba" data-aba="ajustes">Ajustes e backup</button>`;
+  + `<div class="rodape"><button class="leve" data-acao="aba" data-aba="ajustes">Ajustes e backup</button><button class="leve" data-acao="aba" data-aba="entrada">Sair</button></div>`;
 
 // O app da Tela de Início não enxerga o que foi salvo no Safari: primeiro instala, depois importa.
 const local = location.hostname === "localhost";
@@ -512,7 +512,7 @@ function ticar(id) {
 }
 
 // Ordem das telas, para saber para que lado deslizar.
-const ORDEM = ["inicio", "hoje", "quadro", "cursos", "financas", "outra", "previsao", "gastos", "ajustes"];
+const ORDEM = ["entrada", "inicio", "hoje", "quadro", "cursos", "financas", "outra", "previsao", "gastos", "ajustes"];
 const DE_FINANCAS = ["financas", "outra", "previsao", "gastos"];
 function irPara(nova) {
   if (nova === aba && nova !== "hoje") { scrollTo({ top: 0, behavior: "smooth" }); return; }
