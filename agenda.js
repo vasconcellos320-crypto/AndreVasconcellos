@@ -286,12 +286,14 @@ export function sequencia(porDia, hoje) {
   return n;
 }
 
+// As três áreas do dia. Treino criado por você entra em treinos; as outras tarefas, em casa.
+export const grupoDe = (i) => (i.tipo === "estudo" ? "estudos" : i.tipo === "habito" || i.area === "Treino" ? "treinos" : "casa");
 // Quanto você cumpriu nos últimos 30 dias, de 0 a 1. O que ainda falta hoje não conta contra.
 export function cumprimento(itens, hoje) {
   const desde = somarDias(hoje, -30);
   const l = itens.filter((i) => !i.livre && i.data >= desde && (i.data < hoje || (i.data === hoje && i.feito)));
-  const parte = (tipo) => { const g = l.filter((i) => i.tipo === tipo); return g.length ? g.filter((i) => i.feito).length / g.length : null; };
-  return { estudos: parte("estudo"), treino: parte("habito"), tarefas: parte("tarefa") };
+  const parte = (grupo) => { const g = l.filter((i) => grupoDe(i) === grupo); return g.length ? g.filter((i) => i.feito).length / g.length : null; };
+  return { estudos: parte("estudos"), treinos: parte("treinos"), casa: parte("casa") };
 }
 // Média da rotina com a média das finanças. Sem nada da rotina ainda, não há nível.
 export function nivelGeral(rotina, dinheiro) {

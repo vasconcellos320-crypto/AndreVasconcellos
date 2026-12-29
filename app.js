@@ -4,6 +4,7 @@ import * as A from "./agenda.js";
 import * as banco from "./banco.js";
 import { criarFinancas } from "./telas-financas.js";
 import { virarMes, saudeFinanceira } from "./financas.js";
+import { montarGladiador } from "./gladiador.js";
 import { emReais } from "./motor-financas.js";
 
 const tela = document.querySelector("#tela");
@@ -18,7 +19,13 @@ const carregou = banco.ler();
 let estado = null;
 let hoje = calcularHoje();
 let aba = "entrada"; // logo com o botão Entrar; depois, Início
-let area = "rotina"; // Rotina e Finanças têm barras diferentes
+let area = "rotina"; // a rotina (Estudos, Treinos e Casa) e as Finanças têm barras diferentes
+const GRUPOS = {
+  estudos: { nome: "Estudos", vazio: "Nenhum estudo neste dia.", feitos: "feitos" },
+  treinos: { nome: "Treinos", vazio: "Nenhum treino neste dia.", feitos: "feitos", novo: "Adicionar treino", tipo: "Treino" },
+  casa: { nome: "Tarefas de casa", vazio: "Nenhuma tarefa neste dia.", feitos: "feitas", novo: "Adicionar tarefa", tipo: "Casa" },
+};
+const doGrupo = (data, grupo) => (agenda.porDia.get(data) ?? []).filter((i) => !i.livre && A.grupoDe(i) === grupo);
 let dia = hoje;
 let mes = hoje.slice(0, 7);
 let agenda = null;
@@ -70,14 +77,16 @@ function desenhar() {
   if (aba === "entrada") { tela.innerHTML = telaEntrada(); return; }
   if (!estado) { tela.innerHTML = instalado || semInstalar ? telaImportar() : telaInstalar(); return; }
   for (const b of abas.children) {
-    b.toggleAttribute("aria-current", b.dataset.aba === aba);
+    b.toggleAttribute("aria-current", b.dataset.aba === (aba === "cursos" ? "estudos" : aba));
     b.hidden = !!b.dataset.area && b.dataset.area !== area;
     if (b.dataset.aba === "outra" && estado.financas) b.querySelector("span").textContent = estado.financas.pessoas.outra;
   }
-  tela.innerHTML = { inicio: telaInicio, hoje: telaHoje, quadro: telaQuadro, cursos: telaCursos, ...financas.telas, ajustes: telaAjustes }[aba]();
+  tela.innerHTML = { inicio: telaInicio, estudos: telaDia, treinos: telaDia, casa: telaDia, quadro: telaQuadro, cursos: telaCursos, ...financas.telas, ajustes: telaAjustes }[aba]();
+  const g = tela.querySelector(".gladiador");
+  if (g) montarGladiador(g, g.dataset.nivel === "" ? null : g.dataset.nivel / 100, ["medio", "baixo"].find((c) => g.parentElement.classList.contains(c)) ?? "alto");
   if (recemFeito) {
     tela.querySelector(`[data-id="${CSS.escape(recemFeito)}"]`)?.closest("li")?.classList.add("agora");
-    if (aba === "hoje") tela.querySelector(".anel.completo")?.classList.add("festa");
+    if (GRUPOS[aba]) tela.querySelector(".anel.completo")?.classList.add("festa");
     recemFeito = null;
   }
 }
@@ -124,30 +133,41 @@ const telaEntrada = () => `
   <div class="logo" role="img" aria-label="AV, Andre Vasconcellos">${["soldado", "letra-a", "letra-v", "nome-logo"].map((c) => `<img class="${c}" src="./imagens/logo.webp" alt="">`).join("")}</div>
   <button class="entrar" data-acao="entrar">Entrar</button>`;
 
+// Desenhos com movimento, no mesmo estilo das fotos.
+const CENAS = {
+  estudos: `<svg viewBox="0 0 320 180" aria-hidden="true"><text x="160" y="58">FOCUS</text><ellipse class="brilho" cx="160" cy="112" rx="92" ry="42"/>
+    <path class="traco" d="M160 150c-20-14-52-18-88-15V84c36-3 68 1 88 15 20-14 52-18 88-15v51c-36-3-68 1-88 15zM160 99v51M88 98c22-1 42 2 56 9M88 111c22-1 42 2 56 9M176 107c14-7 34-10 56-9M176 120c14-7 34-10 56-9"/>
+    <path class="traco pagina" d="M160 99c20-14 48-18 80-17v50c-32-1-60 4-80 18z"/></svg>`,
+  casa: `<svg viewBox="0 0 320 180" aria-hidden="true"><text x="160" y="40">HOME</text><ellipse class="brilho" cx="160" cy="130" rx="96" ry="40"/>
+    <path class="fumaca" d="M196 68c-4-3 4-5 0-9"/><path class="traco" d="M96 116l64-50 64 50M108 108v52h104v-52M190 88V72h12v26M60 160h200M150 160v-28h20v28"/>
+    <path class="janela" d="M120 122h18v18h-18z"/><path class="janela dois" d="M182 122h18v18h-18z"/></svg>`,
+};
+// Fotos com movimento: em treinos a estátua é uma camada à frente; nas finanças a nota corre por dentro da palavra.
+const foto = (nome) => CENAS[nome] ? `<i class="foto cena">${CENAS[nome]}<i class="luz-passa"></i></i>` : `<i class="foto ${nome}"><img src="./imagens/${nome}.webp" alt="">${nome === "rotina" ? '<i class="fogo"></i><img class="estatua" src="./imagens/estatua.webp" alt="">' : '<i class="nota"></i>'}<i class="luz-passa"></i></i>`;
 const porta = (destino, imagem, nome, nota) => `<button class="porta" data-acao="aba" data-aba="${destino}">
-  <img src="./imagens/${imagem}.webp" alt=""><span>${nome}<small>${nota}</small></span></button>`;
-// Painel de nível: o gladiador acende de baixo para cima conforme você cumpre a rotina e as finanças.
+  ${foto(imagem)}<span>${nome}<small>${nota}</small></span></button>`;
+// Painel de nível: o gladiador (gladiador.js) acende de baixo para cima conforme você cumpre a rotina e as finanças.
 function painelNivel() {
   const c = A.cumprimento(agenda.itens, hoje), d = estado.financas ? saudeFinanceira(estado.financas, hoje) : { contas: null, gastos: null };
-  const barras = [["Estudos", c.estudos], ["Treino", c.treino], ["Tarefas", c.tarefas], ["Contas em dia", d.contas], ["Gastos no limite", d.gastos]];
-  const nivel = A.nivelGeral([c.estudos, c.treino, c.tarefas], [d.contas, d.gastos]);
+  const barras = [["Estudos", c.estudos], ["Treinos", c.treinos], ["Casa", c.casa], ["Contas em dia", d.contas], ["Gastos no limite", d.gastos]];
+  const nivel = A.nivelGeral([c.estudos, c.treinos, c.casa], [d.contas, d.gastos]);
   const pior = barras.filter(([, v]) => v != null && v < 1).sort((a, b) => a[1] - b[1])[0];
   const frase = nivel === null ? "Marque sua primeira tarefa para começar." : nivel >= 85 ? "Gladiador em forma." : nivel >= 60 ? "Bom, mas dá para subir." : "Hora de reagir.";
-  const alt = ((nivel ?? 0) / 100) * 304;
   return `<section class="nivel ${nivel === null ? "sem" : nivel >= 85 ? "alto" : nivel >= 60 ? "medio" : "baixo"}"><h1>Seu nível</h1>
     <ul>${barras.map(([n, v]) => `<li><span>${n}</span><b>${v == null ? "sem dados" : `${Math.round(v * 100)}%`}</b><progress max="1" value="${v ?? 0}" aria-label="${n}"></progress></li>`).join("")}</ul>
-    <svg viewBox="0 0 170 350" aria-hidden="true"><defs><mask id="corpo"><image href="./imagens/gladiador.webp" x="10" y="8" width="150" height="304"/></mask></defs>
-      <g class="base"><ellipse cx="88" cy="314" rx="80" ry="22"/><ellipse cx="88" cy="314" rx="62" ry="16"/><ellipse cx="88" cy="314" rx="42" ry="10"/></g>
-      <rect class="apagado" x="10" y="8" width="150" height="304" mask="url(#corpo)"/><g mask="url(#corpo)"><rect class="aceso" x="10" y="${312 - alt}" width="150" height="${alt}"/></g></svg>
+    <div class="gladiador" data-nivel="${nivel ?? ""}" aria-hidden="true"></div>
     <div class="total"><span>Nível geral</span><strong>${nivel ?? "--"}</strong><small>${frase}${pior && nivel !== null ? ` Mais atrasado: ${pior[0].toLowerCase()}.` : ""}</small></div></section>`;
 }
-function notasInicio() {
-  const l = (agenda.porDia.get(hoje) ?? []).filter((i) => !i.livre);
-  const contas = estado.financas?.contas.filter((c) => c.status === "A pagar").length;
-  return [l.length ? `${l.filter((i) => i.feito).length} de ${l.length} feitas hoje` : "Nada marcado para hoje",
-    contas == null ? "Envie seu arquivo para começar" : contas ? `${contas} ${contas === 1 ? "conta" : "contas"} para pagar` : "Tudo pago"];
+function notaDoGrupo(grupo) {
+  const l = doGrupo(hoje, grupo);
+  return l.length ? `${l.filter((i) => i.feito).length} de ${l.length} ${GRUPOS[grupo].feitos} hoje` : "Nada para hoje";
 }
-const telaInicio = () => painelNivel() + `<div class="portas">` + porta("hoje", "rotina", "Rotina", notasInicio()[0]) + porta("resumo", "financas", "Finanças", notasInicio()[1]) + `</div>`
+function notaFinancas() {
+  const contas = estado.financas?.contas.filter((c) => c.status === "A pagar").length;
+  return contas == null ? "Envie seu arquivo para começar" : contas ? `${contas} ${contas === 1 ? "conta" : "contas"} para pagar` : "Tudo pago";
+}
+const telaInicio = () => painelNivel() + financas.aviso() + avisoBackup() + `<div class="portas">` + porta("estudos", "estudos", "Estudos", notaDoGrupo("estudos")) + porta("treinos", "rotina", "Treinos", notaDoGrupo("treinos"))
+  + porta("casa", "casa", "Tarefas de casa", notaDoGrupo("casa")) + porta("resumo", "financas", "Finanças", notaFinancas()) + `</div>`
   + `<button class="enviar" data-acao="importar">Enviar arquivo</button><div class="rodape"><button class="leve" data-acao="aba" data-aba="ajustes">Ajustes e backup</button><button class="leve" data-acao="aba" data-aba="entrada">Sair</button></div>`;
 
 // O app da Tela de Início não enxerga o que foi salvo no Safari: primeiro instala, depois importa.
@@ -204,47 +224,49 @@ function itemHTML(i) {
 // Anel de progresso: parte de 0 a 1.
 const anel = (parte) => `<svg class="anel${parte === 1 ? " completo" : ""}" viewBox="0 0 100 100" role="img" aria-label="${Math.round(parte * 100)}% feito">
   <circle cx="50" cy="50" r="42"/><circle class="cheio" cx="50" cy="50" r="42" pathLength="100" stroke-dasharray="${parte * 100} 100"${parte ? "" : ' visibility="hidden"'}/><text x="50" y="58">${Math.round(parte * 100)}%</text></svg>`;
-function barrasDaSemana() {
+function barrasDaSemana(porDia) {
   const seg = A.segundaDe(hoje);
   return `<svg class="colunas" viewBox="0 0 280 104" role="img" aria-label="Quanto você cumpriu em cada dia da semana">${Array.from({ length: 7 }, (_, n) => {
-    const d = A.somarDias(seg, n), f = A.feitoNoDia(agenda.porDia, d), alt = (f ?? 0) * 76, x = n * 40 + 9;
+    const d = A.somarDias(seg, n), f = A.feitoNoDia(porDia, d), alt = (f ?? 0) * 76, x = n * 40 + 9;
     return `<rect class="trilho" x="${x}" y="6" width="22" height="76" rx="7"/>${alt ? `<rect class="cheia" x="${x}" y="${82 - alt}" width="22" height="${alt}" rx="7"/>` : ""}<text x="${x + 11}" y="99"${d === hoje ? ' class="agora-dia"' : ""}>${A.diaSemana(d)}</text>`;
   }).join("")}</svg>`;
 }
 // Mapa de 14 semanas, uma coluna por semana, começando na primeira semana do plano.
-function constancia() {
-  const primeiro = [...agenda.porDia.keys()].sort()[0] ?? hoje;
+function constancia(porDia) {
+  const primeiro = [...porDia.keys()].sort()[0] ?? hoje;
   const limite = A.somarDias(A.segundaDe(hoje), -13 * 7), inicio = A.segundaDe(primeiro > limite ? primeiro : limite);
   let q = "", cumpridos = 0, contam = 0;
   for (let n = 0; n < 98; n++) {
-    const d = A.somarDias(inicio, n), f = A.feitoNoDia(agenda.porDia, d);
+    const d = A.somarDias(inicio, n), f = A.feitoNoDia(porDia, d);
     if (d <= hoje && f !== null) { contam++; if (f === 1) cumpridos++; }
     q += `<rect class="n${d > hoje || f === null ? "x" : f === 0 ? 0 : f < 0.5 ? 1 : f < 1 ? 2 : 3}" x="${Math.floor(n / 7) * 20}" y="${(n % 7) * 20}" width="17" height="17" rx="4"${d === hoje ? ' id="q-hoje"' : ""}/>`;
   }
   return `<svg class="constancia" viewBox="-1 -1 279 139" role="img" aria-label="${cumpridos} de ${contam} dias completos">${q}</svg>`;
 }
 
-function telaHoje() {
-  const l = (agenda.porDia.get(dia) ?? []).filter((i) => !i.livre);
+// A tela do dia de uma das três áreas: Estudos, Treinos ou Tarefas de casa.
+function telaDia() {
+  const g = GRUPOS[aba], l = doGrupo(dia, aba);
+  const itens = agenda.itens.filter((i) => !i.livre && A.grupoDe(i) === aba), porDia = Map.groupBy(itens, (i) => i.data);
   const feitas = l.filter((i) => i.feito).length;
-  const s = A.resumoSemana(agenda.itens, hoje);
-  const seq = A.sequencia(agenda.porDia, hoje);
+  const s = A.resumoSemana(itens, hoje);
+  const seq = A.sequencia(porDia, hoje);
   return `
-    <header class="dia-topo"><img src="./imagens/rotina.webp" alt="">
+    <header class="dia-topo">${foto(aba === "treinos" ? "rotina" : aba)}
       <span class="numero" aria-hidden="true">${Number(dia.slice(8))}</span>
-      <h1><span class="so-leitor">${porExtenso(dia)}</span><span aria-hidden="true">${SEMANA[A.diaSemana(dia)]}<br>${MESES[dia.slice(5, 7) - 1]}</span></h1>
+      <h1>${g.nome}<small><span class="so-leitor">${porExtenso(dia)}</span><span aria-hidden="true">${SEMANA[A.diaSemana(dia)]}, ${MESES[dia.slice(5, 7) - 1]}</span></small></h1>
       <button class="seta" data-acao="dia" data-n="-1" aria-label="Dia anterior">‹</button>
       <button class="seta" data-acao="dia" data-n="1" aria-label="Próximo dia">›</button>
     </header>
     <section class="painel progresso">${anel(l.length ? feitas / l.length : 0)}
-      <div><strong>${l.length && feitas === l.length ? "Dia completo." : `${feitas} de ${l.length} feitas`}</strong>
+      <div><strong>${l.length && feitas === l.length ? "Dia completo." : `${feitas} de ${l.length} ${g.feitos}`}</strong>
       <span class="chama"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 4 5 5.500 5 10.500a5 5 0 01-10 0c0-2 1-3.500 2-4.500.3 1.500 1 2 1.500 2C10 8 10.500 5.500 12 3z"/></svg>${seq === 1 ? "1 dia completo seguido" : `${seq} dias completos seguidos`}</span></div></section>
-    ${dia !== hoje ? `<div class="botoes"><button data-acao="ir-hoje">Voltar para hoje</button></div>` : financas.aviso() + avisoBackup() + avisosHTML()}
+    ${dia !== hoje ? `<div class="botoes"><button data-acao="ir-hoje">Voltar para hoje</button></div>` : (aba === "estudos" ? avisosHTML() : "")}
     ${dia > hoje ? `<p class="fraco">Este dia ainda não chegou. Você poderá ticar quando for a data.</p>` : ""}
-    ${l.length ? `<ul class="lista painel">${l.map(itemHTML).join("")}</ul>` : `<p class="fraco">Nada marcado para este dia.</p>`}
-    <div class="botoes"><button class="forte" data-acao="tarefa">Adicionar tarefa</button></div>
-    ${dia === hoje && s.total ? `<section class="painel"><h2>Esta semana</h2><p class="fraco">${s.feitas} de ${s.total} feitas.${s.fraca ? ` O que mais ficou para trás: <strong>${h(s.fraca.area)}</strong> (${s.fraca.feitas} de ${s.fraca.total}).` : ""}</p>${barrasDaSemana()}</section>` : ""}
-    ${dia === hoje ? `<section class="painel"><h2>Constância</h2>${constancia()}<p class="fraco">Cada quadrado é um dia. Quanto mais forte a cor, mais você cumpriu.</p></section>` : ""}`;
+    ${l.length ? `<ul class="lista painel">${l.map(itemHTML).join("")}</ul>` : `<p class="fraco">${g.vazio}</p>`}
+    <div class="botoes">${g.novo ? `<button class="forte" data-acao="tarefa">${g.novo}</button>` : `<button class="forte" data-acao="aba" data-aba="cursos">Meus cursos</button>`}</div>
+    ${dia === hoje && s.total ? `<section class="painel"><h2>Esta semana</h2><p class="fraco">${s.feitas} de ${s.total} ${g.feitos}.${s.fraca && aba === "estudos" ? ` O que mais ficou para trás: <strong>${h(s.fraca.area)}</strong> (${s.fraca.feitas} de ${s.fraca.total}).` : ""}</p>${barrasDaSemana(porDia)}</section>` : ""}
+    ${dia === hoje && itens.length ? `<section class="painel"><h2>Constância</h2>${constancia(porDia)}<p class="fraco">Cada quadrado é um dia. Quanto mais forte a cor, mais você cumpriu.</p></section>` : ""}`;
 }
 
 const topoMes = () => `<div class="topo">
@@ -299,7 +321,7 @@ function telaCursos() {
         ${f.area === "Finanças" ? "" : `<div class="botoes"><button data-acao="escolher-proximo" data-id="${h(f.atual.id)}">Trocar o próximo</button></div>`}
         <details><summary>Ver a fila (${f.depois.length})</summary><ol>${f.depois.map((c) => `<li>${h(c.nome)}${c.horas ? ` <span class="fraco">${num(c.horas)}h</span>` : ""}</li>`).join("")}</ol></details>` : ""}
     </div>`).join("");
-  return `<h1>Cursos</h1>
+  return `<button class="leve voltar" data-acao="aba" data-aba="estudos">‹ Estudos</button><h1>Cursos</h1>
     <div class="botoes"><button class="forte" data-acao="curso">Novo curso</button></div>
     ${avisosHTML()}
     ${grupo("Próximos cursos", (x) => !x.pronto && !x.c.naRotina)}
@@ -346,9 +368,10 @@ function janelaTarefa(id) {
   const t = estado.tarefas.find((x) => x.id === id);
   const repete = [["nao", "Não repete"], ["dia", "Todo dia"], ["uteis", "Segunda a sexta"], ["semana", "Toda semana, neste dia"], ["mes", "Todo mês, neste dia"]];
   const fixa = t && t.repete !== "nao"; // mudar a repetição bagunçaria as marcas antigas
-  abrirJanela(t ? "Editar tarefa" : "Nova tarefa", `
-    <label>O que é?<input name="nome" required maxlength="80" value="${h(t?.nome)}" placeholder="Ex.: lavar roupa"></label>
-    <label>Tipo<select name="grupo">${opcoes(["Casa", "Pessoal", "Trabalho"].map((x) => [x, x]), t?.grupo ?? "Casa")}</select></label>
+  const treino = (t?.grupo ?? GRUPOS[aba]?.tipo) === "Treino";
+  abrirJanela(treino ? (t ? "Editar treino" : "Novo treino") : t ? "Editar tarefa" : "Nova tarefa", `
+    <label>O que é?<input name="nome" required maxlength="80" value="${h(t?.nome)}" placeholder="${treino ? "Ex.: corrida" : "Ex.: lavar roupa"}"></label>
+    <label>Tipo<select name="grupo">${opcoes(["Casa", "Treino", "Pessoal", "Trabalho"].map((x) => [x, x]), t?.grupo ?? GRUPOS[aba]?.tipo ?? "Casa")}</select></label>
     ${fixa ? `<p class="fraco">${repete.find((r) => r[0] === t.repete)[1]}, desde ${dataBR(t.inicio)}. Para mudar a repetição, exclua e crie de novo.</p>` : `
     <div class="dupla"><label>Dia<input type="date" name="inicio" required value="${t?.inicio ?? (dia < hoje ? hoje : dia)}"></label>
     <label>Repete?<select name="repete">${opcoes(repete, t?.repete ?? "nao")}</select></label></div>`}
@@ -559,16 +582,16 @@ function ticar(id) {
 }
 
 // Ordem das telas, para saber para que lado deslizar.
-const ORDEM = ["entrada", "inicio", "hoje", "quadro", "cursos", "resumo", "financas", "outra", "gastos", "ajustes"];
+const ORDEM = ["entrada", "inicio", "estudos", "cursos", "treinos", "casa", "quadro", "resumo", "financas", "outra", "gastos", "ajustes"];
 const DE_FINANCAS = ["resumo", "financas", "outra", "gastos"];
 function irPara(nova) {
-  if (nova === aba && nova !== "hoje") { scrollTo({ top: 0, behavior: "smooth" }); return; }
+  if (nova === aba && !GRUPOS[nova]) { scrollTo({ top: 0, behavior: "smooth" }); return; }
   trocar(ORDEM.indexOf(nova) >= ORDEM.indexOf(aba) ? "frente" : "volta", () => {
     if (DE_FINANCAS.includes(nova)) {
       if (!DE_FINANCAS.includes(aba)) mes = mesDasFinancas();
       area = "financas";
-    } else if (["hoje", "quadro", "cursos"].includes(nova)) area = "rotina";
-    if (nova === "hoje") dia = hoje;
+    } else if (GRUPOS[nova] || ["quadro", "cursos"].includes(nova)) area = "rotina";
+    if (GRUPOS[nova] && (nova === aba || !GRUPOS[aba])) dia = hoje; // entre as três áreas, continua no mesmo dia
     if (nova === "quadro") mes = hoje.slice(0, 7);
     aba = nova;
     desenhar();
@@ -593,7 +616,7 @@ const acoes = {
   aba: (d) => irPara(d.aba),
   dia: (d) => trocar(Number(d.n) > 0 ? "frente" : "volta", () => { dia = A.somarDias(dia, Number(d.n)); desenhar(); }),
   "ir-hoje": () => trocar(dia > hoje ? "volta" : "frente", () => { dia = hoje; desenhar(); }),
-  "abrir-dia": (d) => trocar("volta", () => { dia = d.dia; aba = "hoje"; desenhar(); scrollTo(0, 0); }),
+  "abrir-dia": (d) => trocar("volta", () => { dia = d.dia; aba = Object.keys(GRUPOS).find((g) => doGrupo(dia, g).length) ?? "estudos"; desenhar(); scrollTo(0, 0); }),
   mes: (d) => trocar(Number(d.n) > 0 ? "frente" : "volta", () => { mes = mudarMes(mes, Number(d.n)); desenhar(); }),
   ticar: (d) => ticar(d.id),
   tarefa: (d) => janelaTarefa(d.id),

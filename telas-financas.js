@@ -379,7 +379,7 @@ export function criarFinancas(u) {
   const com = (tela) => () => (f() ? tela() : semDados());
   return {
     telas: { resumo: com(telaResumo), financas: com(telaMes), outra: com(telaOutra), gastos: com(telaGastos) },
-    // Uma linha só na tela Hoje, quando há conta vencida ou vencendo até amanhã.
+    // Uma linha só na tela Início, quando há conta vencida ou vencendo até amanhã.
     aviso() {
       if (!f()) return "";
       const l = F.vencendo(f(), u.somarDias(u.hoje, 1));
