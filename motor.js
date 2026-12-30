@@ -62,13 +62,15 @@ export function gerarPlano(plano, marcacoes = {}) {
       }
 
       // 1. Qual área ocupa o bloco
-      const intensiva = a.faseIntensiva && data >= a.investimentosInicio && ac("Investimentos") < total("Investimentos");
+      const intensiva = !a.prioridade && a.faseIntensiva && data >= a.investimentosInicio && ac("Investimentos") < total("Investimentos");
       let area;
-      if (bloco.papel === "almoco" || bloco.papel === "sabadoTarde") {
+      if (bloco.papel === "sabadoTarde" && a.prioridade) area = a.prioridade[0]; // o bloco maior fica com a matéria principal
+      else if (bloco.papel === "almoco" || bloco.papel === "sabadoTarde") {
         if (ac("Matemática") < total("Matemática")) area = "Matemática";
         else area = bloco.papel === "almoco" ? "Inglês" : "Livre";
       } else if (bloco.papel === "sabadoCurso") {
         if (ac("Curso curto") < total("Curso curto")) area = "Curso curto";
+        else if (a.prioridade) area = semana % 4 === 0 && ac("Investimentos") < total("Investimentos") ? "Investimentos" : "Finanças";
         else if (intensiva) area = "Investimentos";
         else area = comFaculdade ? "Finanças" : "Livre";
       } else {
@@ -101,7 +103,7 @@ export function gerarPlano(plano, marcacoes = {}) {
       // 4. Texto
       let texto;
       if (area === "Livre") texto = "Livre";
-      else if (area === "Faculdade") texto = "Faculdade (?)";
+      else if (area === "Faculdade") texto = a.prioridade ? "Faculdade" : "Faculdade (?)";
       else {
         texto = `${area}: ${curso.nome}`;
         if (area !== "Finanças") {

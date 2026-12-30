@@ -596,13 +596,16 @@ function oQueFalta(lido) {
   const juntas = A.juntarTarefas(estado.tarefas, lido.tarefas), n = juntas.length - estado.tarefas.length;
   const antes = juntas.some((x, i) => i < estado.tarefas.length && x !== estado.tarefas[i]), semFinancas = !estado.financas && lido.financas;
   const entradas = estado.financas && lido.financas ? entradasQueFaltam(estado.financas, lido.financas) : [];
+  const correcoes = lido.financas ? A.correcoesQueFaltam(estado.financas, lido.correcoes) : [];
   const treinos = juntas.slice(estado.tarefas.length).filter((x) => x.grupo === "Treino").length, outras = n - treinos;
   const novo = [treinos && (treinos === 1 ? "1 item de treino" : `${treinos} itens de treino`), outras && (outras === 1 ? "1 tarefa" : `${outras} tarefas`), antes && "datas das tarefas", semFinancas && "suas finanças",
-    entradas.length && (entradas.length === 1 ? "1 entrada de dinheiro" : `${entradas.length} entradas de dinheiro`)].filter(Boolean).join(", ");
+    entradas.length && (entradas.length === 1 ? "1 entrada de dinheiro" : `${entradas.length} entradas de dinheiro`), ...correcoes.map((c) => c.texto)].filter(Boolean).join(", ");
   return { novo, juntar() {
     estado.tarefas = juntas;
-    if (semFinancas) estado.financas = lido.financas;
+    if (semFinancas) estado.financas = lido.financas; // já vêm corrigidas
     estado.financas?.entradas.push(...entradas);
+    estado.plano = A.corrigirPlano(estado.plano, correcoes);
+    if (estado.financas && !semFinancas) A.corrigirFinancas(estado.financas, correcoes);
   } };
 }
 // No computador, o app busca o meus-dados.json sozinho (servidor.mjs). O que já veio uma vez não volta, para respeitar o que ele excluiu.
@@ -612,7 +615,7 @@ async function buscarNoComputador() {
   if (lido?.tipo !== "dados" || !estado) return;
   const ids = [...lido.tarefas, ...(lido.financas?.entradas.filter((e) => e.nova) ?? [])].map((x) => x.id);
   const jaVieram = new Set(estado.jaVieram);
-  if (ids.every((id) => jaVieram.has(id))) return;
+  if (ids.every((id) => jaVieram.has(id)) && !A.correcoesQueFaltam(estado.financas, lido.correcoes).length) return;
   lido.tarefas = lido.tarefas.filter((x) => !jaVieram.has(x.id));
   if (lido.financas) lido.financas.entradas = lido.financas.entradas.filter((e) => !jaVieram.has(e.id));
   const { novo, juntar } = oQueFalta(lido);

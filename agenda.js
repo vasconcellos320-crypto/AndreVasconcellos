@@ -245,6 +245,35 @@ export function porComoProximo(plano, atualId, escolhidoId) {
   return { ...plano, cursos };
 }
 
+// ---------- Correções ----------
+// Mudanças que ele pediu depois da primeira importação. Cada uma entra uma vez só, e não mexe em conta já paga.
+// { id, texto, financas: { lista: [{ onde, muda } ou { onde, tira: true }], limiteCartoes }, plano: { prioridade, semLinks } }
+export function corrigirFinancas(f, correcoes) {
+  for (const c of correcoes) {
+    const { limiteCartoes, ...listas } = c.financas ?? {};
+    for (const [lista, mudancas] of Object.entries(listas)) for (const { onde, muda, tira } of mudancas) {
+      const achou = (x) => Object.entries(onde).every(([k, v]) => x[k] === v);
+      if (tira) f[lista] = f[lista].filter((x) => !achou(x));
+      else for (const x of f[lista].filter(achou)) if (lista !== "contas" || x.status === "A pagar") Object.assign(x, muda);
+    }
+    if (limiteCartoes != null) f.limiteCartoes ??= limiteCartoes;
+    f.correcoes = [...(f.correcoes ?? []), c.id];
+  }
+  return f;
+}
+export function corrigirPlano(plano, correcoes) {
+  let p = plano;
+  for (const { plano: c } of correcoes) {
+    if (c?.semLinks) p = { ...p, cursos: p.cursos.map((x) => ({ ...x, link: null })) };
+    if (c?.prioridade) {
+      const lugar = (x) => (c.prioridade.includes(x.area) ? c.prioridade.indexOf(x.area) : 99);
+      p = { ...p, ajustes: { ...p.ajustes, prioridade: c.prioridade }, cursos: [...p.cursos].sort((a, b) => lugar(a) - lugar(b)) };
+    }
+  }
+  return p;
+}
+export const correcoesQueFaltam = (f, correcoes = []) => correcoes.filter((c) => !(f?.correcoes ?? []).includes(c.id));
+
 // ---------- Arquivos ----------
 export function validarPlano(p) {
   const iso = /^\d{4}-\d{2}-\d{2}$/;
@@ -274,7 +303,7 @@ export function lerArquivo(texto) {
   const financas = d.financas ?? null;
   if (financas && !validarFinancas(financas)) return null;
   if (financas) prepararFinancas(financas);
-  if (!d.marcacoes) return financas ? { tipo: "dados", plano: d.plano, financas, tarefas: d.tarefas ?? [] } : null;
+  if (!d.marcacoes) return financas ? { tipo: "dados", plano: d.plano, financas, tarefas: d.tarefas ?? [], correcoes: Array.isArray(d.correcoes) ? d.correcoes : [] } : null;
   const { plano, marcacoes, tarefas = [], meusCursos = [], avisosVistos = [] } = d;
   if (typeof marcacoes !== "object" || Array.isArray(marcacoes)) return null;
   if (![tarefas, meusCursos, avisosVistos].every(Array.isArray)) return null;

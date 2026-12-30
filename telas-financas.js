@@ -178,6 +178,26 @@ export function criarFinancas(u) {
   }
 
   // ---------- Gastos ----------
+  // Compras de todos os cartões no mês e o alerta. Só avisa: dá para lançar acima do limite.
+  function painelCartoes() {
+    const c = F.cartoesNoMes(f(), u.mes);
+    const nota = c.limite === null ? "Sem alerta definido." : c.chegou ? `Atenção: você chegou ao limite de ${emReais(c.limite)}.${c.total > c.limite ? ` Passou ${emReais(c.total - c.limite)}.` : ""}` : `Faltam ${emReais(c.limite - c.total)} para o alerta de ${emReais(c.limite)}.`;
+    return `<section class="painel cartoes${c.chegou ? " chegou" : ""}"><h2>Cartões em ${mesNome(u.mes)}</h2>${numero(c.total)}
+      ${c.limite === null ? "" : `<progress max="${c.limite}" value="${Math.min(c.total, c.limite)}" aria-label="Gasto nos cartões"></progress>`}
+      <p class="${c.chegou ? "alerta" : "fraco"}">${nota}</p>
+      <ul>${c.porCartao.map((k) => `<li><span>${h(k.nome)}</span><b>${emReais(k.total)}</b></li>`).join("")}</ul>
+      <div class="botoes"><button class="forte" data-acao="compra-cartao">Lançar compra</button><button class="leve" data-acao="limite-cartoes">Mudar alerta</button></div>
+      ${c.compras.length ? `<details><summary>Ver as compras (${c.compras.length})</summary>${tabela("Compras nos cartões", [["Compra"], ["Data"], ["Valor", "n"]], c.compras.map((x) => [abre("excluir-gasto", x.id, `${h(x.descricao)}<small>${h(x.cartao)}</small>`), dm(x.data), num(x.valor)]), [["Total", "", num(c.total)]])}</details>` : ""}</section>`;
+  }
+  function janelaLimite() {
+    abrirJanela("Alerta dos cartões", `<p class="fraco">O app avisa quando as compras do mês, somando todos os cartões, chegarem a este valor. Nada é bloqueado. Deixe vazio para não avisar.</p>${campoValor(f().limiteCartoes, "Avisar em", "")}`,
+      (d) => {
+        const valor = d.valor.trim() ? F.lerValor(d.valor) : null;
+        if (d.valor.trim() && !valor) return ERRO;
+        f().limiteCartoes = valor;
+        u.mudou();
+      });
+  }
   function telaGastos() {
     const g = F.gastosDoMes(F.comPrevistas(f(), u.mes), u.mes), x = f();
     const pct = (n) => `${Math.round(n * 100)}%`;
@@ -187,6 +207,7 @@ export function criarFinancas(u) {
     if (creditos < -0.004) linhas.push(["Créditos na fatura", num(0), num(creditos), num(creditos), ""]);
     const compras = soma(g.compras);
     return `${u.topoMes()}
+      ${painelCartoes()}
       <div class="quadros">${quadro("Entrou no mês", g.entrou)}${quadro("Total de gastos", g.total, { tom: "vermelho" })}
         ${quadro("Quanto do que entrou", g.entrou ? pct(g.total / g.entrou) : "sem entrada")}${quadro("Onde mais gasto", h(g.categorias[0]?.nome ?? "nada ainda"), { nota: g.categorias[0] ? emReais(g.categorias[0].valor) : "" })}</div>
       <div class="titulo"><h2>Gastos por categoria</h2><button class="forte" data-acao="gasto">Adicionar gasto</button></div>
@@ -346,21 +367,24 @@ export function criarFinancas(u) {
       }, { salvar: "Recebi" });
   }
 
-  function janelaGasto() {
+  function janelaGasto(soCartao = false) {
     const cats = [...new Set(["Alimentação", "Combustível", "Farmácia", "Casa", "Lazer", "Assinaturas", "Compras online", "Serviços", "Educação", ...f().compras.map((c) => c.categoria)])].sort();
-    const meios = [...f().cartoes.map((k) => [`k:${k.nome}`, `Cartão ${k.nome}`]), ...f().saldo.contas.map((c) => [`b:${c.nome}`, `Pix ou débito, ${c.nome}`]), ["d:", "Dinheiro"]];
+    const cartoes = f().cartoes.map((k) => [`k:${k.nome}`, `Cartão ${k.nome}`]);
+    const meios = soCartao ? cartoes : [...cartoes, ...f().saldo.contas.map((c) => [`b:${c.nome}`, `Pix ou débito, ${c.nome}`]), ["d:", "Dinheiro"]];
     const m = u.hoje.slice(0, 7), prox = F.mesSeguinte(m);
-    abrirJanela("Novo gasto", `<label>O que foi<input name="nome" required maxlength="80" placeholder="Ex.: mercado"></label>
+    abrirJanela(soCartao ? "Compra no cartão" : "Novo gasto", `<label>O que foi<input name="nome" required maxlength="80" placeholder="Ex.: mercado"></label>
       <div class="dupla">${campoValor(null)}${campoData(u.hoje)}</div>
       <div class="dupla"><label>Categoria<select name="categoria">${opcoes(cats.map((x) => [x, x]), "Alimentação")}</select></label><label>Pago com<select name="meio">${opcoes(meios, "")}</select></label></div>
-      <label>Se foi no cartão, entra na fatura de<select name="fatura">${opcoes([[prox, mesNome(prox)], [m, mesNome(m)]], prox)}</select></label>`,
+      <label>${soCartao ? "Entra na fatura de" : "Se foi no cartão, entra na fatura de"}<select name="fatura">${opcoes([[prox, mesNome(prox)], [m, mesNome(m)]], prox)}</select></label>`,
     (d) => {
       const valor = F.lerValor(d.valor);
       if (!d.nome.trim() || !valor) return ERRO;
       const [tipo, onde] = [d.meio[0], d.meio.slice(2)];
       F.lancarGasto(f(), { descricao: d.nome.trim(), valor, data: d.data, categoria: d.categoria, cartao: tipo === "k" ? onde : tipo === "b" ? "Pix ou débito" : "Dinheiro",
         banco: tipo === "b" ? onde : "", fatura: tipo === "k" ? d.fatura : d.data.slice(0, 7) }, u.hoje);
-      u.mudou(); recado("Gasto lançado.");
+      u.mudou();
+      const c = F.cartoesNoMes(f(), d.data.slice(0, 7));
+      recado(tipo === "k" && c.chegou ? `Atenção: os cartões estão em ${emReais(c.total)} em ${mesNome(d.data.slice(0, 7))}. Seu alerta é de ${emReais(c.limite)}.` : "Gasto lançado.");
     });
   }
 
@@ -379,17 +403,18 @@ export function criarFinancas(u) {
   const com = (tela) => () => (f() ? tela() : semDados());
   return {
     telas: { resumo: com(telaResumo), financas: com(telaMes), outra: com(telaOutra), gastos: com(telaGastos) },
-    // Uma linha só na tela Início, quando há conta vencida ou vencendo até amanhã.
+    // Na tela Início: conta vencida ou vencendo até amanhã, e cartões que chegaram ao alerta.
     aviso() {
       if (!f()) return "";
-      const l = F.vencendo(f(), u.somarDias(u.hoje, 1));
-      if (!l.length) return "";
+      const l = F.vencendo(f(), u.somarDias(u.hoje, 1)), k = F.cartoesNoMes(f(), u.hoje.slice(0, 7));
+      const cartoes = k.chegou ? `<button class="linha-aviso" data-acao="aba" data-aba="gastos"><strong>Cartões em ${emReais(k.total)}</strong><span>Seu alerta em ${mesNome(u.hoje.slice(0, 7))} é de ${emReais(k.limite)}</span></button>` : "";
+      if (!l.length) return cartoes;
       const nomes = l.slice(0, 2).map((c) => h(c.nome)).join(", ") + (l.length > 2 ? ` e mais ${l.length - 2}` : "");
-      return `<button class="linha-aviso" data-acao="aba" data-aba="financas"><strong>${l.length === 1 ? "1 conta" : `${l.length} contas`} para pagar</strong><span>${nomes}</span></button>`;
+      return `${cartoes}<button class="linha-aviso" data-acao="aba" data-aba="financas"><strong>${l.length === 1 ? "1 conta" : `${l.length} contas`} para pagar</strong><span>${nomes}</span></button>`;
     },
     acoes: {
       conta: (d) => janelaConta(d.id), pagar: (d) => janelaPagar(d.id), saldo: janelaSaldo, pix: janelaPix, acerto: janelaAcerto,
-      entrada: (d) => janelaEntrada(d.id), receber: (d) => janelaReceber(d.id), gasto: janelaGasto, cartao: (d) => janelaCartao(d.id),
+      entrada: (d) => janelaEntrada(d.id), receber: (d) => janelaReceber(d.id), gasto: () => janelaGasto(), "compra-cartao": () => janelaGasto(true), "limite-cartoes": janelaLimite, cartao: (d) => janelaCartao(d.id),
       "excluir-pix": (d) => excluir("Excluir este Pix?", () => F.removerPix(f(), d.id, u.hoje)),
       "excluir-acerto": (d) => excluir("Excluir este acerto?", () => { f().outra.acertos = f().outra.acertos.filter((a) => a.id !== d.id); }),
       "excluir-gasto": (d) => excluir("Excluir esta compra?", () => F.removerGasto(f(), d.id, u.hoje)),

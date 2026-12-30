@@ -97,6 +97,17 @@ export function removerGasto(f, id, hoje) {
   f.compras = f.compras.filter((x) => x !== g);
 }
 
+// Compras feitas nos cartões durante o mês, pela data da compra (não pela fatura), somando todos os cartões.
+// Juros, atraso e créditos da fatura não são compra. limiteCartoes vem do arquivo; é só alerta, nunca bloqueia.
+const NAO_E_COMPRA = ["Juros e multas", "Fatura anterior em atraso", "Créditos na fatura"];
+export function cartoesNoMes(f, mes) {
+  const compras = f.compras.filter((c) => c.data?.startsWith(mes) && c.valor > 0 && !NAO_E_COMPRA.includes(c.categoria) && f.cartoes.some((k) => k.nome === c.cartao))
+    .sort((a, b) => b.data.localeCompare(a.data));
+  const total = cent(compras.reduce((s, c) => s + c.valor, 0)), limite = f.limiteCartoes ?? null;
+  return { compras, total, limite, chegou: limite !== null && total >= limite,
+    porCartao: f.cartoes.map((k) => ({ nome: k.nome, total: cent(compras.filter((c) => c.cartao === k.nome).reduce((s, c) => s + c.valor, 0)) })) };
+}
+
 const criarMes = (f, mes) => contasPrevistas(f, mes).map((c) => ({ id: `${mes}-${slug(c.nome)}`, detalhe: null, ...c }));
 
 // Para olhar um mês que ainda não chegou, sem gravar nada.

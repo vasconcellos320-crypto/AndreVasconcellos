@@ -351,3 +351,8 @@ rect.paga { fill: #17a58a; } rect.aberta { fill: #5b7fe0; }
 @keyframes sobe-fumo { from { transform: translate(-5%, 12%); opacity: .4; } to { transform: translate(6%, -12%) scale(1.2); opacity: 1; } }
 @keyframes ergue { from { transform: scale(1) rotate(-.8deg); } to { transform: scale(1.07) rotate(1.4deg) translateY(-1%); } }
 @keyframes tremula { from { transform: scale(.88, .85) skewX(-5deg); } to { transform: scale(1.06, 1.14) skewX(6deg); } }
+/* Cartões do mês e alerta */
+.cartoes > .valor { display: block; font-size: 2.2rem; line-height: 1.1; margin: 4px 0 10px; }
+.cartoes progress { height: 10px; border-radius: 5px; }
+.cartoes ul { list-style: none; padding: 0; margin: 8px 0; } .cartoes li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; }
+.cartoes.chegou { border-color: var(--alerta); } .cartoes.chegou progress::-webkit-progress-value { background: var(--alerta); }
